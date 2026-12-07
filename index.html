@@ -31,7 +31,7 @@
 </head>
 <body>
 <div class="wrap">
-  <span class="badge">Турбо-режим (без рендера картинок): ГОТОВО</span>
+  <span class="badge">Турбо-режим (точный анализ геометрии ЕПД): ГОТОВО</span>
   <h2 style="margin: 0 0 12px;">Анализатор московских ЕПД в ZIP-архивах</h2>
 
   <label class="drop" id="dropZone">
@@ -156,7 +156,7 @@ async function unzipFiles(arrayBuffer) {
   return { pdfList, ignoredCount };
 }
 
-// Сверхбыстрый анализ страницы по операторам и тексту без рендера картинки
+// Точный и мгновенный анализ страницы ЕПД по геометрии объектов и тексту
 async function analyzeEpdPageFast(page) {
   const [opList, textContent] = await Promise.all([
     page.getOperatorList(),
@@ -166,44 +166,58 @@ async function analyzeEpdPageFast(page) {
   const textStr = textContent.items.map(it => it.str).join(' ').trim();
   const OPS = pdfjsLib.OPS;
 
-  let imageOpsCount = 0;
   let vectorOpsCount = 0;
+  let allImagesCount = 0;
+  const qrCandidates = [];
+
+  let curTransform =;
+  const transformStack = [];
 
   for (let i = 0; i < opList.fnArray.length; i++) {
     const fn = opList.fnArray[i];
-    if (
+    const args = opList.argsArray[i];
+
+    if (fn === OPS.save) {
+      transformStack.push([...curTransform]);
+    } else if (fn === OPS.restore) {
+      if (transformStack.length > 0) curTransform = transformStack.pop();
+    } else if (fn === OPS.transform) {
+      curTransform = args;
+    } else if (
       fn === OPS.paintImageXObject ||
       fn === OPS.paintInlineImageXObject ||
       fn === OPS.paintImageMaskXObject
     ) {
-      imageOpsCount++;
+      allImagesCount++;
+      const w = Math.abs(curTransform[0]);
+      const h = Math.abs(curTransform[3]);
+      const x = curTransform[4];
+      const y = curTransform[5];
+
+      const ratio = h > 0 ? w / h : 0;
+      if (ratio >= 0.85 && ratio <= 1.15 && w >= 45 && w <= 140) {
+        if (!qrCandidates.some(pt => Math.hypot(pt.x - x, pt.y - y) < 15)) {
+          qrCandidates.push({ x, y, w, h });
+        }
+      }
     } else if (fn === OPS.stroke || fn === OPS.fill || fn === OPS.eoFill) {
       vectorOpsCount++;
     }
   }
 
-  // 1. Проверка на пустую страницу
-  if (textStr.length === 0 && imageOpsCount === 0 && vectorOpsCount <= 2) {
+  if (textStr.length === 0 && allImagesCount === 0 && vectorOpsCount <= 2) {
     return 'empty';
   }
 
-  // 2. Подсчёт QR-кодов в московском ЕПД
-  const hasDebtQrText = /Сумма\s+задолженности/i.test(textStr) && /с\s+учетом\s+задолженности/i.test(textStr);
-  const hasPaymentBlock = /ИЗВЕЩЕНИЕ/i.test(textStr) || /КОД\s+ПЛАТЕЛЬЩИКА/i.test(textStr) || /считайте\s+двумерный\s+штрих/i.test(textStr);
+  if (qrCandidates.length === 1) return 'qr1';
+  if (qrCandidates.length >= 2) return 'qr2';
 
-  if (imageOpsCount === 0) {
-    return 'qr0';
-  }
-
+  const hasPaymentBlock = /ИЗВЕЩЕНИЕ/i.test(textStr) || /КОД\s+ПЛАТЕЛЬЩИКА/i.test(textStr) || /двумерный\s+штрих/i.test(textStr);
   if (hasPaymentBlock) {
-    if (imageOpsCount >= 2 && (imageOpsCount === 2 || hasDebtQrText)) {
-      return 'qr2';
-    }
-    return 'qr1';
+    const hasTwoQrText = /Сумма\s+задолженности/i.test(textStr) && /с\s+учетом\s+задолженности/i.test(textStr);
+    return hasTwoQrText ? 'qr2' : 'qr1';
   }
 
-  if (imageOpsCount >= 2) return 'qr2';
-  if (imageOpsCount === 1) return 'qr1';
   return 'qr0';
 }
 function updateSummary() {
