@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Анализатор PDF в ZIP (QR-коды и пустые страницы)</title>
+<title>Анализатор PDF в ZIP (QR-коды ЕПД и пустые страницы)</title>
 <script src="./jsQR.js"></script>
 <style>
   body { font-family: system-ui, -apple-system, sans-serif; background: #f8fafc; color: #1e293b; margin: 0; padding: 20px; }
@@ -34,7 +34,7 @@
 <body>
 <div class="wrap">
   <span class="badge" id="libStatus">Загрузка локальных модулей...</span>
-  <h2 style="margin: 0 0 12px;">Анализатор PDF в ZIP-архивах</h2>
+  <h2 style="margin: 0 0 12px;">Анализатор PDF в ZIP-архивах (ЕПД)</h2>
 
   <label class="drop" id="dropZone">
     <div style="font-size: 17px; font-weight: 600; margin-bottom: 6px;">Нажмите сюда или перетащите ZIP-архивы</div>
@@ -45,9 +45,9 @@
   <div class="panel">
     <label>Качество рендера:
       <select id="scaleSel" style="padding:5px; border-radius:6px; border:1px solid #cbd5e1;">
-        <option value="1.5">1.5x (быстро)</option>
-        <option value="2.0" selected>2.0x (стандарт)</option>
-        <option value="2.5">2.5x (мелкие QR)</option>
+        <option value="2.0">2.0x (быстро)</option>
+        <option value="3.0" selected>3.0x (оптимально для ЕПД)</option>
+        <option value="4.0">4.0x (максимум)</option>
       </select>
     </label>
     <label>Порог пустой стр. (%): <input type="number" id="blankThresh" value="0.15" step="0.05" min="0.01" max="5" style="width:65px; padding:5px;"></label>
@@ -174,21 +174,29 @@ async function unzipFiles(arrayBuffer) {
   return { pdfList, ignoredCount };
 }
 
+function enhanceContrast(imgData) {
+  const d = imgData.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const lum = (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8;
+    const val = lum < 175 ? 0 : 255;
+    d[i] = d[i + 1] = d[i + 2] = val;
+  }
+  return imgData;
+}
+
 function detectQRsOnCanvas(ctx, width, height) {
   if (typeof window.jsQR !== 'function') return 0;
   const found = [];
+
   const regions = [
-    { x: 0, y: 0, w: 1, h: 1 },
-    { x: 0, y: 0, w: 1, h: 0.55 },
-    { x: 0, y: 0.45, w: 1, h: 0.55 },
-    { x: 0, y: 0, w: 0.55, h: 1 },
-    { x: 0.45, y: 0, w: 0.55, h: 1 },
-    { x: 0, y: 0, w: 0.55, h: 0.55 },
-    { x: 0.45, y: 0, w: 0.55, h: 0.55 },
-    { x: 0, y: 0.45, w: 0.55, h: 0.55 },
-    { x: 0.45, y: 0.45, w: 0.55, h: 0.55 }
+    { x: 0.00, y: 0.38, w: 0.55, h: 0.38 }, // Левый QR в Извещении ЕПД
+    { x: 0.35, y: 0.38, w: 0.65, h: 0.38 }, // Правый QR в Извещении ЕПД (при задолженности)
+    { x: 0.00, y: 0.38, w: 1.00, h: 0.38 }, // Вся полоса Извещения целиком
+    { x: 0.00, y: 0.00, w: 1.00, h: 0.42 }, // Верхняя часть листа (резерв)
+    { x: 0.00, y: 0.68, w: 1.00, h: 0.32 }  // Нижняя часть листа (резерв)
   ];
-  const minDist = Math.min(width, height) * 0.05;
+
+  const minDist = Math.min(width, height) * 0.04;
 
   for (const r of regions) {
     const rx = Math.floor(r.x * width);
@@ -198,7 +206,13 @@ function detectQRsOnCanvas(ctx, width, height) {
     if (rw <= 0 || rh <= 0) continue;
 
     const imgData = ctx.getImageData(rx, ry, rw, rh);
-    const code = window.jsQR(imgData.data, rw, rh, { inversionAttempts: 'attemptBoth' });
+    let code = window.jsQR(imgData.data, rw, rh, { inversionAttempts: 'dontInvert' });
+
+    if (!code) {
+      const enhanced = enhanceContrast(ctx.getImageData(rx, ry, rw, rh));
+      code = window.jsQR(enhanced.data, rw, rh, { inversionAttempts: 'dontInvert' });
+    }
+
     if (code && code.location) {
       const cx = rx + (code.location.topLeftCorner.x + code.location.bottomRightCorner.x) / 2;
       const cy = ry + (code.location.topLeftCorner.y + code.location.bottomRightCorner.y) / 2;
@@ -244,8 +258,8 @@ async function handleFiles(fileList) {
   const files = Array.from(fileList);
   if (!files.length) return;
   const blankThresh = parseFloat(document.getElementById('blankThresh').value) || 0.15;
-  const scale = parseFloat(document.getElementById('scaleSel').value) || 2.0;
-  log(`Выбрано файлов: ${files.length}`);
+  const scale = parseFloat(document.getElementById('scaleSel').value) || 3.0;
+  log(`Выбрано файлов: ${files.length} (масштаб ${scale}x)`);
 
   const queue = [];
   for (let i = 0; i < files.length; i++) {
