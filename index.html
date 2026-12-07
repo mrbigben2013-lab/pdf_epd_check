@@ -1,0 +1,773 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Анализ PDF и QR-кодов в ZIP-архивах</title>
+<style>
+  :root {
+    --bg: #0f172a;
+    --surface: #1e293b;
+    --surface-hover: #334155;
+    --border: #334155;
+    --text: #f8fafc;
+    --text-muted: #94a3b8;
+    --primary: #3b82f6;
+    --primary-hover: #2563eb;
+    --accent: #10b981;
+    --warning: #f59e0b;
+    --danger: #ef4444;
+    --purple: #8b5cf6;
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+
+  body {
+    background-color: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    padding: 2rem;
+    line-height: 1.5;
+  }
+
+  .container {
+    max-width: 1200px;
+    margin: 0 auto;
+  }
+
+  header {
+    text-align: center;
+    margin-bottom: 2rem;
+  }
+
+  header h1 {
+    font-size: 1.85rem;
+    font-weight: 700;
+    margin-bottom: 0.5rem;
+    background: linear-gradient(90deg, #60a5fa, #a78bfa);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  header p {
+    color: var(--text-muted);
+    font-size: 0.95rem;
+  }
+
+  .drop-zone {
+    background-color: var(--surface);
+    border: 2px dashed var(--primary);
+    border-radius: 16px;
+    padding: 3rem 2rem;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    margin-bottom: 1.5rem;
+  }
+
+  .drop-zone:hover, .drop-zone.dragover {
+    background-color: rgba(59, 130, 246, 0.1);
+    border-color: #60a5fa;
+  }
+
+  .drop-zone-icon {
+    font-size: 3rem;
+    margin-bottom: 0.75rem;
+  }
+
+  .drop-zone-title {
+    font-size: 1.15rem;
+    font-weight: 600;
+    margin-bottom: 0.25rem;
+  }
+
+  .drop-zone-subtitle {
+    font-size: 0.875rem;
+    color: var(--text-muted);
+  }
+
+  #fileInput {
+    display: none;
+  }
+
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1rem;
+    align-items: center;
+    justify-content: space-between;
+    background-color: var(--surface);
+    padding: 1rem 1.5rem;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    margin-bottom: 1.5rem;
+  }
+
+  .settings-group {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1.5rem;
+    align-items: center;
+  }
+
+  .setting-item {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.875rem;
+    color: var(--text-muted);
+  }
+
+  .setting-item input[type="number"], .setting-item select {
+    background-color: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 0.35rem 0.6rem;
+    border-radius: 6px;
+    font-size: 0.875rem;
+    width: 85px;
+  }
+
+  .btn-group {
+    display: flex;
+    gap: 0.75rem;
+  }
+
+  button {
+    background-color: var(--primary);
+    color: white;
+    border: none;
+    padding: 0.6rem 1.2rem;
+    border-radius: 8px;
+    font-size: 0.875rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 0.2s;
+  }
+
+  button:hover:not(:disabled) {
+    background-color: var(--primary-hover);
+  }
+
+  button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  button.secondary {
+    background-color: var(--surface-hover);
+  }
+
+  button.secondary:hover:not(:disabled) {
+    background-color: #475569;
+  }
+
+  button.success {
+    background-color: var(--accent);
+  }
+
+  button.success:hover:not(:disabled) {
+    background-color: #059669;
+  }
+
+  .progress-container {
+    display: none;
+    background-color: var(--surface);
+    padding: 1.25rem 1.5rem;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    margin-bottom: 1.5rem;
+  }
+
+  .progress-header {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.875rem;
+    margin-bottom: 0.5rem;
+  }
+
+  .progress-bar-bg {
+    width: 100%;
+    height: 10px;
+    background-color: var(--bg);
+    border-radius: 999px;
+    overflow: hidden;
+  }
+
+  .progress-bar-fill {
+    height: 100%;
+    width: 0%;
+    background: linear-gradient(90deg, var(--primary), var(--purple));
+    transition: width 0.2s ease;
+  }
+
+  .stats-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 1rem;
+    margin-bottom: 1.5rem;
+  }
+
+  .stat-card {
+    background-color: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 1.25rem;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .stat-label {
+    font-size: 0.8rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-muted);
+    margin-bottom: 0.5rem;
+  }
+
+  .stat-value {
+    font-size: 1.75rem;
+    font-weight: 700;
+  }
+
+  .stat-card.total .stat-value { color: #60a5fa; }
+  .stat-card.qr1 .stat-value { color: #10b981; }
+  .stat-card.qr2 .stat-value { color: #a78bfa; }
+  .stat-card.empty .stat-value { color: #f59e0b; }
+
+  .table-wrapper {
+    background-color: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow-x: auto;
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    text-align: left;
+    font-size: 0.875rem;
+  }
+
+  th {
+    background-color: rgba(15, 23, 42, 0.6);
+    color: var(--text-muted);
+    font-weight: 600;
+    padding: 0.9rem 1rem;
+    border-bottom: 1px solid var(--border);
+    white-space: nowrap;
+  }
+
+  td {
+    padding: 0.85rem 1rem;
+    border-bottom: 1px solid var(--border);
+    vertical-align: middle;
+  }
+
+  tr:last-child td {
+    border-bottom: none;
+  }
+
+  tr:hover td {
+    background-color: rgba(255, 255, 255, 0.02);
+  }
+
+  .badge {
+    display: inline-block;
+    padding: 0.2rem 0.55rem;
+    border-radius: 999px;
+    font-size: 0.75rem;
+    font-weight: 600;
+  }
+
+  .badge-zip { background: rgba(59, 130, 246, 0.15); color: #60a5fa; }
+  .badge-qr1 { background: rgba(16, 185, 129, 0.15); color: #34d399; }
+  .badge-qr2 { background: rgba(139, 92, 246, 0.15); color: #a78bfa; }
+  .badge-empty { background: rgba(245, 158, 11, 0.15); color: #fbbf24; }
+  .badge-zero { background: rgba(148, 163, 184, 0.1); color: #64748b; }
+
+  .empty-state {
+    text-align: center;
+    padding: 3rem 1rem;
+    color: var(--text-muted);
+  }
+
+  .status-banner {
+    display: none;
+    padding: 0.85rem 1rem;
+    border-radius: 8px;
+    margin-bottom: 1rem;
+    font-size: 0.875rem;
+    background-color: rgba(239, 68, 68, 0.15);
+    border: 1px solid rgba(239, 68, 68, 0.4);
+    color: #fca5a5;
+  }
+</style>
+</head>
+<body>
+
+<div class="container">
+  <header>
+    <h1>Анализатор PDF и QR-кодов в ZIP-архивах</h1>
+    <p>Пакетная проверка страниц, подсчёт 1 QR-кода, 2 QR-кодов и пустых листов прямо в браузере</p>
+  </header>
+
+  <div id="libWarning" class="status-banner"></div>
+
+  <div class="drop-zone" id="dropZone">
+    <div class="drop-zone-icon">📦</div>
+    <div class="drop-zone-title">Перетащите сюда один или несколько ZIP-архивов (или PDF-файлов)</div>
+    <div class="drop-zone-subtitle">Нажмите для выбора файлов с диска. Обработка происходит локально на вашем компьютере.</div>
+    <input type="file" id="fileInput" multiple accept=".zip,.pdf,application/zip,application/pdf">
+  </div>
+
+  <div class="controls">
+    <div class="settings-group">
+      <div class="setting-item" title="Масштаб рендеринга страницы для поиска QR-кодов. Выше = точнее мелкие QR, но медленнее.">
+        <label for="renderScale">Масштаб QR:</label>
+        <select id="renderScale">
+          <option value="1.5">1.5x (Быстро)</option>
+          <option value="2.0" selected>2.0x (Оптимально)</option>
+          <option value="2.5">2.5x (Высокая точность)</option>
+        </select>
+      </div>
+      <div class="setting-item" title="Процент тёмных пикселей ниже этого порога считается пустой страницей">
+        <label for="emptyThreshold">Порог пустоты (%):</label>
+        <input type="number" id="emptyThreshold" value="0.15" min="0.01" max="5" step="0.05">
+      </div>
+    </div>
+
+    <div class="btn-group">
+      <button id="exportCsvBtn" class="success" disabled>Скачать отчёт (CSV)</button>
+      <button id="clearBtn" class="secondary" disabled>Очистить</button>
+    </div>
+  </div>
+
+  <div class="progress-container" id="progressContainer">
+    <div class="progress-header">
+      <span id="progressStatus">Подготовка...</span>
+      <span id="progressPercent">0%</span>
+    </div>
+    <div class="progress-bar-bg">
+      <div class="progress-bar-fill" id="progressBar"></div>
+    </div>
+  </div>
+
+  <div class="stats-grid">
+    <div class="stat-card total">
+      <div class="stat-label">Всего страниц PDF</div>
+      <div class="stat-value" id="statTotalPages">0</div>
+    </div>
+    <div class="stat-card qr1">
+      <div class="stat-label">Страниц с 1 QR-кодом</div>
+      <div class="stat-value" id="statQr1">0</div>
+    </div>
+    <div class="stat-card qr2">
+      <div class="stat-label">Страниц с 2 QR-кодами</div>
+      <div class="stat-value" id="statQr2">0</div>
+    </div>
+    <div class="stat-card empty">
+      <div class="stat-label">Пустых страниц</div>
+      <div class="stat-value" id="statEmpty">0</div>
+    </div>
+  </div>
+
+  <div class="table-wrapper">
+    <table>
+      <thead>
+        <tr>
+          <th>ZIP-архив</th>
+          <th>PDF-файл</th>
+          <th>Всего стр.</th>
+          <th>1 QR-код</th>
+          <th>2 QR-кода</th>
+          <th>Пустые стр.</th>
+          <th>Детали (номера страниц)</th>
+        </tr>
+      </thead>
+      <tbody id="resultsBody">
+        <tr>
+          <td colspan="7" class="empty-state">Загрузите ZIP-архивы или PDF-файлы для начала анализа</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Библиотеки для работы с ZIP, PDF и распознавания QR -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
+
+<script>
+  const dropZone = document.getElementById('dropZone');
+  const fileInput = document.getElementById('fileInput');
+  const progressContainer = document.getElementById('progressContainer');
+  const progressStatus = document.getElementById('progressStatus');
+  const progressPercent = document.getElementById('progressPercent');
+  const progressBar = document.getElementById('progressBar');
+  const resultsBody = document.getElementById('resultsBody');
+  const exportCsvBtn = document.getElementById('exportCsvBtn');
+  const clearBtn = document.getElementById('clearBtn');
+  const libWarning = document.getElementById('libWarning');
+
+  const statTotalPages = document.getElementById('statTotalPages');
+  const statQr1 = document.getElementById('statQr1');
+  const statQr2 = document.getElementById('statQr2');
+  const statEmpty = document.getElementById('statEmpty');
+
+  let reportRows = [];
+  let totals = { pages: 0, qr1: 0, qr2: 0, empty: 0 };
+
+  window.addEventListener('DOMContentLoaded', () => {
+    const missing = [];
+    if (typeof JSZip === 'undefined') missing.push('JSZip');
+    if (typeof pdfjsLib === 'undefined') missing.push('PDF.js');
+    if (typeof jsQR === 'undefined') missing.push('jsQR');
+
+    if (missing.length > 0) {
+      libWarning.style.display = 'block';
+      libWarning.textContent = `Не удалось загрузить библиотеки (${missing.join(', ')}). Проверьте подключение к интернету для загрузки скриптов CDN.`;
+    } else {
+      pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    }
+  });
+
+  dropZone.addEventListener('click', () => fileInput.click());
+
+  dropZone.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    dropZone.classList.add('dragover');
+  });
+
+  dropZone.addEventListener('dragleave', () => {
+    dropZone.classList.remove('dragover');
+  });
+
+  dropZone.addEventListener('drop', (e) => {
+    e.preventDefault();
+    dropZone.classList.remove('dragover');
+    if (e.dataTransfer.files.length > 0) {
+      handleFiles(Array.from(e.dataTransfer.files));
+    }
+  });
+
+  fileInput.addEventListener('change', (e) => {
+    if (e.target.files.length > 0) {
+      handleFiles(Array.from(e.target.files));
+      fileInput.value = '';
+    }
+  });
+
+  clearBtn.addEventListener('click', () => {
+    reportRows = [];
+    totals = { pages: 0, qr1: 0, qr2: 0, empty: 0 };
+    updateSummaryUI();
+    resultsBody.innerHTML = '<tr><td colspan="7" class="empty-state">Загрузите ZIP-архивы или PDF-файлы для начала анализа</td></tr>';
+    exportCsvBtn.disabled = true;
+    clearBtn.disabled = true;
+    progressContainer.style.display = 'none';
+  });
+
+  exportCsvBtn.addEventListener('click', () => {
+    if (reportRows.length === 0) return;
+    const headers = ['ZIP-архив', 'PDF-файл', 'Всего страниц', '1 QR-код', '2 QR-кода', 'Пустые страницы', 'Детали'];
+    const csvLines = [headers.join(';')];
+
+    for (const r of reportRows) {
+      const row = [
+        `"${r.zipName.replace(/"/g, '""')}"`,
+        `"${r.pdfName.replace(/"/g, '""')}"`,
+        r.totalPages,
+        r.qr1Count,
+        r.qr2Count,
+        r.emptyCount,
+        `"${r.details.replace(/"/g, '""')}"`
+      ];
+      csvLines.push(row.join(';'));
+    }
+
+    csvLines.push([
+      '"ИТОГО"',
+      '""',
+      totals.pages,
+      totals.qr1,
+      totals.qr2,
+      totals.empty,
+      '""'
+    ].join(';'));
+
+    const blob = new Blob(['﻿' + csvLines.join('
+')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `pdf_qr_report_${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  });
+
+  async function handleFiles(files) {
+    if (typeof JSZip === 'undefined' || typeof pdfjsLib === 'undefined' || typeof jsQR === 'undefined') {
+      alert('Библиотеки анализа ещё не загружены или отсутствует интернет-соединение.');
+      return;
+    }
+
+    progressContainer.style.display = 'block';
+    updateProgress(0, 'Распаковка архивов...');
+
+    const pdfTasks = [];
+
+    for (const file of files) {
+      const lowerName = file.name.toLowerCase();
+      if (lowerName.endsWith('.zip')) {
+        try {
+          const arrayBuffer = await file.arrayBuffer();
+          const zip = await JSZip.loadAsync(arrayBuffer);
+          const entries = Object.values(zip.files).filter(
+            entry => !entry.dir && entry.name.toLowerCase().endsWith('.pdf') && !entry.name.startsWith('__MACOSX')
+          );
+          for (const entry of entries) {
+            pdfTasks.push({
+              zipName: file.name,
+              pdfName: entry.name,
+              getData: () => entry.async('arraybuffer')
+            });
+          }
+        } catch (err) {
+          console.error('Ошибка чтения ZIP:', file.name, err);
+          addErrorRow(file.name, 'Ошибка чтения ZIP-архива');
+        }
+      } else if (lowerName.endsWith('.pdf')) {
+        pdfTasks.push({
+          zipName: '— (отдельный файл)',
+          pdfName: file.name,
+          getData: () => file.arrayBuffer()
+        });
+      }
+    }
+
+    if (pdfTasks.length === 0) {
+      updateProgress(100, 'PDF-файлы не найдены в выбранных архивах.');
+      return;
+    }
+
+    if (reportRows.length === 0) {
+      resultsBody.innerHTML = '';
+    }
+
+    const scale = parseFloat(document.getElementById('renderScale').value) || 2.0;
+    const emptyThresholdPercent = parseFloat(document.getElementById('emptyThreshold').value) || 0.15;
+
+    for (let i = 0; i < pdfTasks.length; i++) {
+      const task = pdfTasks[i];
+      updateProgress(
+        Math.round((i / pdfTasks.length) * 100),
+        `Обработка (${i + 1}/${pdfTasks.length}): ${task.pdfName}`
+      );
+
+      try {
+        const data = await task.getData();
+        const result = await analyzePdf(data, scale, emptyThresholdPercent);
+        const rowObj = {
+          zipName: task.zipName,
+          pdfName: task.pdfName,
+          ...result
+        };
+        reportRows.push(rowObj);
+        totals.pages += result.totalPages;
+        totals.qr1 += result.qr1Count;
+        totals.qr2 += result.qr2Count;
+        totals.empty += result.emptyCount;
+
+        appendResultRow(rowObj);
+        updateSummaryUI();
+      } catch (err) {
+        console.error('Ошибка анализа PDF:', task.pdfName, err);
+        addErrorRow(task.zipName, `${task.pdfName} (ошибка чтения PDF)`);
+      }
+    }
+
+    updateProgress(100, `Готово! Обработано файлов: ${pdfTasks.length}`);
+    exportCsvBtn.disabled = reportRows.length === 0;
+    clearBtn.disabled = reportRows.length === 0;
+  }
+
+  async function analyzePdf(arrayBuffer, scale, emptyThresholdPercent) {
+    const loadingTask = pdfjsLib.getDocument({ data: arrayBuffer });
+    const pdf = await loadingTask.promise;
+    const totalPages = pdf.numPages;
+
+    let qr1Count = 0;
+    let qr2Count = 0;
+    let emptyCount = 0;
+
+    const qr1Pages = [];
+    const qr2Pages = [];
+    const emptyPages = [];
+
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+
+    for (let pageNum = 1; pageNum <= totalPages; pageNum++) {
+      const page = await pdf.getPage(pageNum);
+      const viewport = page.getViewport({ scale });
+
+      canvas.width = Math.floor(viewport.width);
+      canvas.height = Math.floor(viewport.height);
+
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      await page.render({ canvasContext: ctx, viewport }).promise;
+
+      const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+
+      // 1. Проверка на пустую страницу
+      const isBlank = checkIfPageBlank(imageData, emptyThresholdPercent);
+      if (isBlank) {
+        emptyCount++;
+        emptyPages.push(pageNum);
+        continue;
+      }
+
+      // 2. Поиск QR-кодов на странице (поддержка 1 и 2+ QR)
+      const qrCodes = detectMultipleQRCodes(ctx, canvas.width, canvas.height);
+      if (qrCodes.length === 1) {
+        qr1Count++;
+        qr1Pages.push(pageNum);
+      } else if (qrCodes.length >= 2) {
+        qr2Count++;
+        qr2Pages.push(pageNum);
+      }
+    }
+
+    const detailParts = [];
+    if (qr1Pages.length) detailParts.push(`1 QR: стр. ${qr1Pages.join(', ')}`);
+    if (qr2Pages.length) detailParts.push(`2 QR: стр. ${qr2Pages.join(', ')}`);
+    if (emptyPages.length) detailParts.push(`Пустые: стр. ${emptyPages.join(', ')}`);
+
+    return {
+      totalPages,
+      qr1Count,
+      qr2Count,
+      emptyCount,
+      details: detailParts.length > 0 ? detailParts.join(' | ') : 'Нет QR и пустых страниц'
+    };
+  }
+
+  function checkIfPageBlank(imageData, thresholdPercent) {
+    const data = imageData.data;
+    const totalPixels = imageData.width * imageData.height;
+    let nonWhitePixels = 0;
+
+    // Шаг 4 пикселя для высокой скорости без потери точности
+    const step = 4;
+    const sampledTotal = Math.floor(totalPixels / step);
+
+    for (let i = 0; i < data.length; i += 4 * step) {
+      const r = data[i];
+      const g = data[i + 1];
+      const b = data[i + 2];
+      // Пиксель считается не белым, если любой канал темнее 240
+      if (r < 240 || g < 240 || b < 240) {
+        nonWhitePixels++;
+      }
+    }
+
+    const inkPercent = (nonWhitePixels / sampledTotal) * 100;
+    return inkPercent < thresholdPercent;
+  }
+
+  function detectMultipleQRCodes(ctx, width, height) {
+    const foundCodes = [];
+    const maxAttempts = 5;
+
+    // Создаём копию холста, чтобы закрашивать уже найденные QR-коды
+    const tempCanvas = document.createElement('canvas');
+    tempCanvas.width = width;
+    tempCanvas.height = height;
+    const tempCtx = tempCanvas.getContext('2d', { willReadFrequently: true });
+    tempCtx.drawImage(ctx.canvas, 0, 0);
+
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      const imgData = tempCtx.getImageData(0, 0, width, height);
+      const code = jsQR(imgData.data, width, height, {
+        inversionAttempts: 'dontInvert'
+      });
+
+      if (!code) break;
+
+      foundCodes.push(code.data);
+
+      // Закрашиваем область найденного QR-кода белым цветом, чтобы найти второй QR
+      const loc = code.location;
+      const xs = [loc.topLeftCorner.x, loc.topRightCorner.x, loc.bottomRightCorner.x, loc.bottomLeftCorner.x];
+      const ys = [loc.topLeftCorner.y, loc.topRightCorner.y, loc.bottomRightCorner.y, loc.bottomLeftCorner.y];
+
+      const minX = Math.max(0, Math.min(...xs) - 10);
+      const maxX = Math.min(width, Math.max(...xs) + 10);
+      const minY = Math.max(0, Math.min(...ys) - 10);
+      const maxY = Math.min(height, Math.max(...ys) + 10);
+
+      tempCtx.fillStyle = '#ffffff';
+      tempCtx.fillRect(minX, minY, maxX - minX, maxY - minY);
+    }
+
+    return foundCodes;
+  }
+
+  function updateProgress(percent, text) {
+    progressBar.style.width = `${percent}%`;
+    progressPercent.textContent = `${percent}%`;
+    progressStatus.textContent = text;
+  }
+
+  function updateSummaryUI() {
+    statTotalPages.textContent = totals.pages;
+    statQr1.textContent = totals.qr1;
+    statQr2.textContent = totals.qr2;
+    statEmpty.textContent = totals.empty;
+  }
+
+  function appendResultRow(row) {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td><span class="badge badge-zip">${escapeHtml(row.zipName)}</span></td>
+      <td><strong>${escapeHtml(row.pdfName)}</strong></td>
+      <td>${row.totalPages}</td>
+      <td><span class="badge ${row.qr1Count > 0 ? 'badge-qr1' : 'badge-zero'}">${row.qr1Count}</span></td>
+      <td><span class="badge ${row.qr2Count > 0 ? 'badge-qr2' : 'badge-zero'}">${row.qr2Count}</span></td>
+      <td><span class="badge ${row.emptyCount > 0 ? 'badge-empty' : 'badge-zero'}">${row.emptyCount}</span></td>
+      <td style="color: var(--text-muted); font-size: 0.8rem;">${escapeHtml(row.details)}</td>
+    `;
+    resultsBody.appendChild(tr);
+  }
+
+  function addErrorRow(zipName, message) {
+    if (reportRows.length === 0 && resultsBody.querySelector('.empty-state')) {
+      resultsBody.innerHTML = '';
+    }
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td><span class="badge badge-zip">${escapeHtml(zipName)}</span></td>
+      <td colspan="6" style="color: var(--danger);">${escapeHtml(message)}</td>
+    `;
+    resultsBody.appendChild(tr);
+  }
+
+  function escapeHtml(str) {
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+</script>
+</body>
+</html>
