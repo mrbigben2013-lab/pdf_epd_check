@@ -3,18 +3,20 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Автономный анализатор PDF в ZIP</title>
+<title>Анализатор PDF в ZIP (QR-коды и пустые страницы)</title>
+<script src="./jsQR.js"></script>
 <style>
   body { font-family: system-ui, -apple-system, sans-serif; background: #f8fafc; color: #1e293b; margin: 0; padding: 20px; }
-  .wrap { max-width: 1100px; margin: 0 auto; }
+  .wrap { max-width: 1150px; margin: 0 auto; }
   .badge { display: inline-block; background: #dcfce7; color: #166534; padding: 4px 10px; border-radius: 99px; font-size: 13px; font-weight: 600; margin-bottom: 12px; }
-  .drop { display: block; background: #fff; border: 2px dashed #2563eb; border-radius: 12px; padding: 32px; text-align: center; cursor: pointer; margin-bottom: 16px; }
+  .badge.err { background: #fee2e2; color: #991b1b; }
+  .drop { display: block; background: #fff; border: 2px dashed #2563eb; border-radius: 12px; padding: 28px; text-align: center; cursor: pointer; margin-bottom: 16px; }
   .drop:hover { background: #eff6ff; }
-  .btn { background: #2563eb; color: #fff; border: none; padding: 10px 18px; border-radius: 8px; font-weight: 600; cursor: pointer; font-size: 14px; }
+  .btn { background: #2563eb; color: #fff; border: none; padding: 9px 16px; border-radius: 8px; font-weight: 600; cursor: pointer; font-size: 14px; }
   .btn:disabled { opacity: 0.5; cursor: not-allowed; }
   .btn-green { background: #10b981; }
   .btn-gray { background: #64748b; }
-  .panel { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; background: #fff; padding: 14px; border-radius: 10px; border: 1px solid #e2e8f0; margin-bottom: 16px; }
+  .panel { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; background: #fff; padding: 14px; border-radius: 10px; border: 1px solid #e2e8f0; margin-bottom: 16px; font-size: 14px; }
   .prog-box { background: #fff; padding: 14px; border-radius: 10px; border: 1px solid #e2e8f0; margin-bottom: 16px; }
   .bar-bg { width: 100%; height: 10px; background: #e2e8f0; border-radius: 99px; overflow: hidden; margin-top: 8px; }
   .bar-fill { width: 0%; height: 100%; background: #2563eb; transition: width 0.15s; }
@@ -31,7 +33,7 @@
 </head>
 <body>
 <div class="wrap">
-  <span class="badge">Автономный режим: ГОТОВО (без интернета)</span>
+  <span class="badge" id="libStatus">Загрузка локальных модулей...</span>
   <h2 style="margin: 0 0 12px;">Анализатор PDF в ZIP-архивах</h2>
 
   <label class="drop" id="dropZone">
@@ -41,6 +43,13 @@
   </label>
 
   <div class="panel">
+    <label>Качество рендера:
+      <select id="scaleSel" style="padding:5px; border-radius:6px; border:1px solid #cbd5e1;">
+        <option value="1.5">1.5x (быстро)</option>
+        <option value="2.0" selected>2.0x (стандарт)</option>
+        <option value="2.5">2.5x (мелкие QR)</option>
+      </select>
+    </label>
     <label>Порог пустой стр. (%): <input type="number" id="blankThresh" value="0.15" step="0.05" min="0.01" max="5" style="width:65px; padding:5px;"></label>
     <button class="btn btn-gray" id="clearBtn">Очистить</button>
     <button class="btn btn-green" id="csvBtn" disabled>Скачать отчет (CSV для Excel)</button>
@@ -52,33 +61,39 @@
       <span id="pctTxt">0%</span>
     </div>
     <div class="bar-bg"><div class="bar-fill" id="barFill"></div></div>
-    <div class="log" id="logBox">Система готова. Выберите архивы.</div>
+    <div class="log" id="logBox">Инициализация...</div>
   </div>
 
   <div class="cards">
     <div class="card"><small>ZIP / PDF</small><b><span id="cZip">0</span> / <span id="cPdf">0</span></b></div>
     <div class="card"><small>Всего страниц</small><b id="cAll">0</b></div>
     <div class="card"><small>1 QR-код</small><b id="cQr1" style="color:#2563eb;">0</b></div>
-    <div class="card"><small>2+ QR-кода</small><b id="cQr2" style="color:#10b981;">0</b></div>
+    <div class="card"><small>2 QR-кода</small><b id="cQr2" style="color:#10b981;">0</b></div>
+    <div class="card"><small>Без QR</small><b id="cQr0">0</b></div>
     <div class="card"><small>Пустые стр.</small><b id="cEmp" style="color:#f59e0b;">0</b></div>
   </div>
 
   <table>
     <thead>
       <tr>
-        <th>ZIP-архив</th><th>PDF-файл</th><th class="num">Стр.</th><th class="num">1 QR</th><th class="num">2+ QR</th><th class="num">Без QR</th><th class="num">Пустые</th><th>Детали</th>
+        <th>ZIP-архив</th><th>PDF-файл</th><th class="num">Стр.</th><th class="num">1 QR</th><th class="num">2 QR</th><th class="num">Без QR</th><th class="num">Пустые</th><th>Детали</th>
       </tr>
     </thead>
     <tbody id="tbody"></tbody>
   </table>
 </div>
-<script>
+<script type="module">
+import * as pdfjsLib from './pdf.mjs';
+pdfjsLib.GlobalWorkerOptions.workerSrc = './pdf.worker.mjs';
+
 const logBox = document.getElementById('logBox');
 const statusTxt = document.getElementById('statusTxt');
 const pctTxt = document.getElementById('pctTxt');
 const barFill = document.getElementById('barFill');
 const tbody = document.getElementById('tbody');
 const csvBtn = document.getElementById('csvBtn');
+const libStatus = document.getElementById('libStatus');
+
 let rowsData = [];
 let zipTotal = 0;
 
@@ -97,7 +112,15 @@ function setProg(txt, pct) {
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-// Автономный распаковщик ZIP (без внешних библиотек)
+if (typeof window.jsQR === 'function' && pdfjsLib) {
+  libStatus.textContent = 'Локальные модули (PDF.js + jsQR): ГОТОВО';
+  log('Модули pdf.mjs и jsQR.js успешно подключены.');
+} else {
+  libStatus.textContent = 'Ошибка загрузки jsQR.js';
+  libStatus.classList.add('err');
+  log('ВНИМАНИЕ: Не найден jsQR.js рядом с index.html!');
+}
+
 async function unzipFiles(arrayBuffer) {
   const view = new DataView(arrayBuffer);
   const bytes = new Uint8Array(arrayBuffer);
@@ -151,160 +174,60 @@ async function unzipFiles(arrayBuffer) {
   return { pdfList, ignoredCount };
 }
 
-// Извлечение страниц и JPEG-потоков из PDF (для сканов документов)
-function extractPdfPages(pdfBytes) {
-  const str = new TextDecoder('latin1').decode(pdfBytes);
-  const pageMatches = str.match(/\/Type\s*\/Page\b(?!s)/g);
-  const totalPages = pageMatches ? pageMatches.length : 1;
+function detectQRsOnCanvas(ctx, width, height) {
+  if (typeof window.jsQR !== 'function') return 0;
+  const found = [];
+  const regions = [
+    { x: 0, y: 0, w: 1, h: 1 },
+    { x: 0, y: 0, w: 1, h: 0.55 },
+    { x: 0, y: 0.45, w: 1, h: 0.55 },
+    { x: 0, y: 0, w: 0.55, h: 1 },
+    { x: 0.45, y: 0, w: 0.55, h: 1 },
+    { x: 0, y: 0, w: 0.55, h: 0.55 },
+    { x: 0.45, y: 0, w: 0.55, h: 0.55 },
+    { x: 0, y: 0.45, w: 0.55, h: 0.55 },
+    { x: 0.45, y: 0.45, w: 0.55, h: 0.55 }
+  ];
+  const minDist = Math.min(width, height) * 0.05;
 
-  // Ищем встроенные JPEG-изображения (FF D8 ... FF D9), которыми представлены сканы страниц
-  const images = [];
-  let pos = 0;
-  while (pos < pdfBytes.length - 4) {
-    if (pdfBytes[pos] === 0xFF && pdfBytes[pos + 1] === 0xD8 && pdfBytes[pos + 2] === 0xFF) {
-      let end = pos + 3;
-      while (end < pdfBytes.length - 1) {
-        if (pdfBytes[end] === 0xFF && pdfBytes[end + 1] === 0xD9) {
-          end += 2;
-          break;
-        }
-        end++;
+  for (const r of regions) {
+    const rx = Math.floor(r.x * width);
+    const ry = Math.floor(r.y * height);
+    const rw = Math.floor(r.w * width);
+    const rh = Math.floor(r.h * height);
+    if (rw <= 0 || rh <= 0) continue;
+
+    const imgData = ctx.getImageData(rx, ry, rw, rh);
+    const code = window.jsQR(imgData.data, rw, rh, { inversionAttempts: 'attemptBoth' });
+    if (code && code.location) {
+      const cx = rx + (code.location.topLeftCorner.x + code.location.bottomRightCorner.x) / 2;
+      const cy = ry + (code.location.topLeftCorner.y + code.location.bottomRightCorner.y) / 2;
+      if (!found.some(pt => Math.hypot(pt.x - cx, pt.y - cy) < minDist)) {
+        found.push({ x: cx, y: cy });
       }
-      if (end - pos > 1500) { // отсекаем мелкие иконки
-        images.push(pdfBytes.slice(pos, end));
-      }
-      pos = end;
-    } else {
-      pos++;
     }
   }
-  return { totalPages: Math.max(totalPages, images.length), images };
+  return found.length;
 }
-// Поиск поисковых меток (квадратов 1:1:3:1:1) QR-кодов на странице
-function detectQRsOnImage(imgData, w, h) {
-  const d = imgData.data;
-  const gray = new Uint8Array(w * h);
-  let sum = 0;
-  for (let i = 0, p = 0; i < d.length; i += 4, p++) {
-    const v = (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8;
-    gray[p] = v;
-    sum += v;
-  }
-  const thresh = Math.min(200, Math.max(90, (sum / gray.length) * 0.82));
-  const finders = [];
-  const step = Math.max(1, Math.floor(h / 450));
-
-  for (let y = 0; y < h; y += step) {
-    const runs = [];
-    let curColor = gray[y * w] < thresh ? 1 : 0;
-    let runLen = 0;
-    const rowOff = y * w;
-
-    for (let x = 0; x < w; x++) {
-      const c = gray[rowOff + x] < thresh ? 1 : 0;
-      if (c === curColor) {
-        runLen++;
-      } else {
-        runs.push({ c: curColor, l: runLen, end: x });
-        curColor = c;
-        runLen = 1;
-        if (runs.length >= 5) {
-          const n = runs.length;
-          const r0 = runs[n - 5], r1 = runs[n - 4], r2 = runs[n - 3], r3 = runs[n - 2], r4 = runs[n - 1];
-          if (r0.c === 1 && r1.c === 0 && r2.c === 1 && r3.c === 0 && r4.c === 1) {
-            const total = r0.l + r1.l + r2.l + r3.l + r4.l;
-            const unit = total / 7;
-            if (unit >= 2 && unit <= w / 12) {
-              const tol = unit * 0.55;
-              if (Math.abs(r0.l - unit) < tol && Math.abs(r1.l - unit) < tol &&
-                  Math.abs(r2.l - 3 * unit) < tol * 1.6 &&
-                  Math.abs(r3.l - unit) < tol && Math.abs(r4.l - unit) < tol) {
-                const cx = r4.end - total / 2;
-                finders.push({ x: cx, y: y, size: total });
-              }
-            }
-          }
-        }
-      }
-    }
-  }
-
-  // Группируем найденные строки в отдельные поисковые квадраты
-  const centers = [];
-  for (const f of finders) {
-    const existing = centers.find(c => Math.hypot(c.x - f.x, c.y - f.y) < f.size * 0.8);
-    if (existing) {
-      existing.x = (existing.x * existing.cnt + f.x) / (existing.cnt + 1);
-      existing.y = (existing.y * existing.cnt + f.y) / (existing.cnt + 1);
-      existing.cnt++;
-    } else {
-      centers.push({ x: f.x, y: f.y, size: f.size, cnt: 1 });
-    }
-  }
-
-  // Оставляем подтверждённые метки (пересечённые минимум 2 строками сканирования)
-  const valid = centers.filter(c => c.cnt >= 2);
-  if (valid.length < 3) return 0;
-
-  // Кластеризуем тройки квадратов в отдельные QR-коды (1 QR = 3 угловых квадрата)
-  const used = new Array(valid.length).fill(false);
-  let qrCount = 0;
-  for (let i = 0; i < valid.length; i++) {
-    if (used[i]) continue;
-    const maxDist = valid[i].size * 7.5;
-    const group = [i];
-    for (let j = i + 1; j < valid.length; j++) {
-      if (!used[j] && Math.hypot(valid[i].x - valid[j].x, valid[i].y - valid[j].y) < maxDist) {
-        group.push(j);
-      }
-    }
-    if (group.length >= 3) {
-      group.forEach(idx => used[idx] = true);
-      qrCount++;
-    }
-  }
-  return qrCount;
-}
-
-// Анализ одного изображения страницы
-async function analyzeImageBlob(jpegBytes, blankThresh) {
-  const blob = new Blob([jpegBytes], { type: 'image/jpeg' });
-  const url = URL.createObjectURL(blob);
-  const img = new Image();
-  await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = url; });
-  URL.revokeObjectURL(url);
-
-  const maxSide = 1400;
-  const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
-  const w = Math.floor(img.width * scale);
-  const h = Math.floor(img.height * scale);
-
-  const canvas = document.createElement('canvas');
-  canvas.width = w; canvas.height = h;
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  ctx.drawImage(img, 0, 0, w, h);
-
-  const imgData = ctx.getImageData(0, 0, w, h);
+function isBlankPage(imgData, blankThresh) {
   const d = imgData.data;
   let dark = 0, sampled = 0;
   for (let i = 0; i < d.length; i += 16) {
     if (d[i] < 240 || d[i + 1] < 240 || d[i + 2] < 240) dark++;
     sampled++;
   }
-  if ((dark / sampled) * 100 < blankThresh) return { type: 'empty' };
-
-  const qrs = detectQRsOnImage(imgData, w, h);
-  return { type: 'qr', count: qrs };
+  return ((dark / sampled) * 100) < blankThresh;
 }
 
 function updateSummary() {
-  let all = 0, q1 = 0, q2 = 0, emp = 0;
-  rowsData.forEach(r => { all += r.total; q1 += r.qr1; q2 += r.qr2; emp += r.empty; });
+  let all = 0, q1 = 0, q2 = 0, q0 = 0, emp = 0;
+  rowsData.forEach(r => { all += r.total; q1 += r.qr1; q2 += r.qr2; q0 += r.qr0; emp += r.empty; });
   document.getElementById('cZip').textContent = zipTotal;
   document.getElementById('cPdf').textContent = rowsData.length;
   document.getElementById('cAll').textContent = all;
   document.getElementById('cQr1').textContent = q1;
   document.getElementById('cQr2').textContent = q2;
+  document.getElementById('cQr0').textContent = q0;
   document.getElementById('cEmp').textContent = emp;
   csvBtn.disabled = rowsData.length === 0;
 }
@@ -321,6 +244,7 @@ async function handleFiles(fileList) {
   const files = Array.from(fileList);
   if (!files.length) return;
   const blankThresh = parseFloat(document.getElementById('blankThresh').value) || 0.15;
+  const scale = parseFloat(document.getElementById('scaleSel').value) || 2.0;
   log(`Выбрано файлов: ${files.length}`);
 
   const queue = [];
@@ -333,7 +257,7 @@ async function handleFiles(fileList) {
         const buf = await f.arrayBuffer();
         const { pdfList, ignoredCount } = await unzipFiles(buf);
         zipTotal++;
-        log(`${f.name}: найдено PDF — ${pdfList.length}, пропущено таблиц/прочих — ${ignoredCount}`);
+        log(`${f.name}: PDF — ${pdfList.length}, пропущено таблиц/прочих — ${ignoredCount}`);
         pdfList.forEach(p => queue.push({ zip: f.name, pdf: p.name, data: p.data }));
       } catch (e) {
         log(`Ошибка ZIP ${f.name}: ${e.message}`);
@@ -348,6 +272,9 @@ async function handleFiles(fileList) {
     return;
   }
 
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+
   for (let i = 0; i < queue.length; i++) {
     const item = queue[i];
     const pct = 10 + Math.round((i / queue.length) * 90);
@@ -355,25 +282,36 @@ async function handleFiles(fileList) {
     await sleep(10);
 
     try {
-      const { totalPages, images } = extractPdfPages(item.data);
+      const pdfDoc = await pdfjsLib.getDocument({ data: item.data }).promise;
+      const totalPages = pdfDoc.numPages;
       let qr1 = 0, qr2 = 0, qr0 = 0, empty = 0;
       const empPages = [], qr2Pages = [];
 
-      for (let p = 0; p < images.length; p++) {
-        const res = await analyzeImageBlob(images[p], blankThresh);
-        if (res.type === 'empty') { empty++; empPages.push(p + 1); }
-        else if (res.count === 1) { qr1++; }
-        else if (res.count >= 2) { qr2++; qr2Pages.push(p + 1); }
-        else { qr0++; }
-      }
+      for (let p = 1; p <= totalPages; p++) {
+        const page = await pdfDoc.getPage(p);
+        const viewport = page.getViewport({ scale });
+        canvas.width = Math.floor(viewport.width);
+        canvas.height = Math.floor(viewport.height);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        await page.render({ canvasContext: ctx, viewport }).promise;
 
-      const diff = totalPages - images.length;
-      if (diff > 0) qr0 += diff;
+        const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        if (isBlankPage(imgData, blankThresh)) {
+          empty++;
+          empPages.push(p);
+          continue;
+        }
+
+        const qrs = detectQRsOnCanvas(ctx, canvas.width, canvas.height);
+        if (qrs === 1) qr1++;
+        else if (qrs >= 2) { qr2++; qr2Pages.push(p); }
+        else qr0++;
+      }
 
       const notes = [];
       if (empPages.length) notes.push(`Пустые: стр. ${empPages.join(', ')}`);
-      if (qr2Pages.length) notes.push(`2+ QR: стр. ${qr2Pages.join(', ')}`);
-      if (!images.length) notes.push('Векторный PDF без сканов');
+      if (qr2Pages.length) notes.push(`2 QR: стр. ${qr2Pages.join(', ')}`);
 
       const row = { zip: item.zip, pdf: item.pdf, total: totalPages, qr1, qr2, qr0, empty, note: notes.join(' | ') || 'ОК' };
       rowsData.push(row);
@@ -385,7 +323,7 @@ async function handleFiles(fileList) {
   }
 
   setProg(`Готово! Проверено PDF: ${queue.length}`, 100);
-  log('Обработка всех архивов завершена.');
+  log('Обработка завершена.');
 }
 
 const fileInput = document.getElementById('fileInput');
@@ -410,7 +348,7 @@ document.getElementById('clearBtn').addEventListener('click', () => {
 });
 
 csvBtn.addEventListener('click', () => {
-  const lines = ['ZIP-архив;PDF-файл;Всего страниц;1 QR-код;2+ QR-кода;Без QR;Пустые;Детали'];
+  const lines = ['ZIP-архив;PDF-файл;Всего страниц;1 QR-код;2 QR-кода;Без QR;Пустые;Детали'];
   rowsData.forEach(r => lines.push(`"${r.zip}";"${r.pdf}";${r.total};${r.qr1};${r.qr2};${r.qr0};${r.empty};"${r.note}"`));
   const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
   const a = document.createElement('a');
