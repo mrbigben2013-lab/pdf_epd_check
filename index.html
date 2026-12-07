@@ -3,23 +3,24 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Анализатор PDF в ZIP (QR-коды ЕПД и пустые страницы)</title>
+<title>Анализатор PDF в ZIP (Быстрый режим для ЕПД)</title>
 <script src="./jsQR.js"></script>
 <style>
   body { font-family: system-ui, -apple-system, sans-serif; background: #f8fafc; color: #1e293b; margin: 0; padding: 20px; }
   .wrap { max-width: 1150px; margin: 0 auto; }
   .badge { display: inline-block; background: #dcfce7; color: #166534; padding: 4px 10px; border-radius: 99px; font-size: 13px; font-weight: 600; margin-bottom: 12px; }
   .badge.err { background: #fee2e2; color: #991b1b; }
-  .drop { display: block; background: #fff; border: 2px dashed #2563eb; border-radius: 12px; padding: 28px; text-align: center; cursor: pointer; margin-bottom: 16px; }
+  .drop { display: block; background: #fff; border: 2px dashed #2563eb; border-radius: 12px; padding: 26px; text-align: center; cursor: pointer; margin-bottom: 16px; }
   .drop:hover { background: #eff6ff; }
   .btn { background: #2563eb; color: #fff; border: none; padding: 9px 16px; border-radius: 8px; font-weight: 600; cursor: pointer; font-size: 14px; }
   .btn:disabled { opacity: 0.5; cursor: not-allowed; }
   .btn-green { background: #10b981; }
+  .btn-red { background: #ef4444; }
   .btn-gray { background: #64748b; }
-  .panel { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; background: #fff; padding: 14px; border-radius: 10px; border: 1px solid #e2e8f0; margin-bottom: 16px; font-size: 14px; }
+  .panel { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; background: #fff; padding: 14px; border-radius: 10px; border: 1px solid #e2e8f0; margin-bottom: 16px; font-size: 14px; }
   .prog-box { background: #fff; padding: 14px; border-radius: 10px; border: 1px solid #e2e8f0; margin-bottom: 16px; }
   .bar-bg { width: 100%; height: 10px; background: #e2e8f0; border-radius: 99px; overflow: hidden; margin-top: 8px; }
-  .bar-fill { width: 0%; height: 100%; background: #2563eb; transition: width 0.15s; }
+  .bar-fill { width: 0%; height: 100%; background: #2563eb; transition: width 0.1s; }
   .log { background: #0f172a; color: #38bdf8; font-family: monospace; font-size: 12px; padding: 10px; border-radius: 8px; max-height: 110px; overflow-y: auto; margin-top: 10px; }
   .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 16px; }
   .card { background: #fff; padding: 14px; border-radius: 10px; border: 1px solid #e2e8f0; }
@@ -34,7 +35,7 @@
 <body>
 <div class="wrap">
   <span class="badge" id="libStatus">Загрузка локальных модулей...</span>
-  <h2 style="margin: 0 0 12px;">Анализатор PDF в ZIP-архивах (ЕПД)</h2>
+  <h2 style="margin: 0 0 12px;">Анализатор PDF в ZIP-архивах (Быстрый режим ЕПД)</h2>
 
   <label class="drop" id="dropZone">
     <div style="font-size: 17px; font-weight: 600; margin-bottom: 6px;">Нажмите сюда или перетащите ZIP-архивы</div>
@@ -43,14 +44,15 @@
   </label>
 
   <div class="panel">
-    <label>Качество рендера:
+    <label>Качество QR:
       <select id="scaleSel" style="padding:5px; border-radius:6px; border:1px solid #cbd5e1;">
-        <option value="2.0">2.0x (быстро)</option>
-        <option value="3.0" selected>3.0x (оптимально для ЕПД)</option>
-        <option value="4.0">4.0x (максимум)</option>
+        <option value="2.0">2.0x (турбо)</option>
+        <option value="2.5" selected>2.5x (оптимально для ЕПД)</option>
+        <option value="3.0">3.0x (максимум)</option>
       </select>
     </label>
     <label>Порог пустой стр. (%): <input type="number" id="blankThresh" value="0.15" step="0.05" min="0.01" max="5" style="width:65px; padding:5px;"></label>
+    <button class="btn btn-red" id="stopBtn" disabled>Остановить</button>
     <button class="btn btn-gray" id="clearBtn">Очистить</button>
     <button class="btn btn-green" id="csvBtn" disabled>Скачать отчет (CSV для Excel)</button>
   </div>
@@ -92,10 +94,12 @@ const pctTxt = document.getElementById('pctTxt');
 const barFill = document.getElementById('barFill');
 const tbody = document.getElementById('tbody');
 const csvBtn = document.getElementById('csvBtn');
+const stopBtn = document.getElementById('stopBtn');
 const libStatus = document.getElementById('libStatus');
 
 let rowsData = [];
 let zipTotal = 0;
+let isStopped = false;
 
 function log(msg) {
   const d = document.createElement('div');
@@ -184,38 +188,36 @@ function enhanceContrast(imgData) {
   return imgData;
 }
 
-function detectQRsOnCanvas(ctx, width, height) {
+// Поиск QR-кодов на уже обрезанном холсте полосы "ИЗВЕЩЕНИЕ"
+function detectQRsOnStrip(ctx, width, height) {
   if (typeof window.jsQR !== 'function') return 0;
   const found = [];
 
-  const regions = [
-    { x: 0.00, y: 0.38, w: 0.55, h: 0.38 }, // Левый QR в Извещении ЕПД
-    { x: 0.35, y: 0.38, w: 0.65, h: 0.38 }, // Правый QR в Извещении ЕПД (при задолженности)
-    { x: 0.00, y: 0.38, w: 1.00, h: 0.38 }, // Вся полоса Извещения целиком
-    { x: 0.00, y: 0.00, w: 1.00, h: 0.42 }, // Верхняя часть листа (резерв)
-    { x: 0.00, y: 0.68, w: 1.00, h: 0.32 }  // Нижняя часть листа (резерв)
+  // Делим полосу Извещения по горизонтали на левую и правую части + всю полосу целиком
+  const zones = [
+    { x: 0.00, w: 0.55 }, // Левый QR (1-й и 2-й бланк)
+    { x: 0.35, w: 0.65 }, // Правый QR (при наличии задолженности)
+    { x: 0.00, w: 1.00 }  // Вся полоса целиком (резерв)
   ];
 
-  const minDist = Math.min(width, height) * 0.04;
+  const minDist = width * 0.08;
 
-  for (const r of regions) {
-    const rx = Math.floor(r.x * width);
-    const ry = Math.floor(r.y * height);
-    const rw = Math.floor(r.w * width);
-    const rh = Math.floor(r.h * height);
-    if (rw <= 0 || rh <= 0) continue;
+  for (const z of zones) {
+    const rx = Math.floor(z.x * width);
+    const rw = Math.floor(z.w * width);
+    if (rw <= 0 || height <= 0) continue;
 
-    const imgData = ctx.getImageData(rx, ry, rw, rh);
-    let code = window.jsQR(imgData.data, rw, rh, { inversionAttempts: 'dontInvert' });
+    const imgData = ctx.getImageData(rx, 0, rw, height);
+    let code = window.jsQR(imgData.data, rw, height, { inversionAttempts: 'dontInvert' });
 
     if (!code) {
-      const enhanced = enhanceContrast(ctx.getImageData(rx, ry, rw, rh));
-      code = window.jsQR(enhanced.data, rw, rh, { inversionAttempts: 'dontInvert' });
+      const enhanced = enhanceContrast(ctx.getImageData(rx, 0, rw, height));
+      code = window.jsQR(enhanced.data, rw, height, { inversionAttempts: 'dontInvert' });
     }
 
     if (code && code.location) {
       const cx = rx + (code.location.topLeftCorner.x + code.location.bottomRightCorner.x) / 2;
-      const cy = ry + (code.location.topLeftCorner.y + code.location.bottomRightCorner.y) / 2;
+      const cy = (code.location.topLeftCorner.y + code.location.bottomRightCorner.y) / 2;
       if (!found.some(pt => Math.hypot(pt.x - cx, pt.y - cy) < minDist)) {
         found.push({ x: cx, y: cy });
       }
@@ -226,7 +228,7 @@ function detectQRsOnCanvas(ctx, width, height) {
 function isBlankPage(imgData, blankThresh) {
   const d = imgData.data;
   let dark = 0, sampled = 0;
-  for (let i = 0; i < d.length; i += 16) {
+  for (let i = 0; i < d.length; i += 4) {
     if (d[i] < 240 || d[i + 1] < 240 || d[i + 2] < 240) dark++;
     sampled++;
   }
@@ -258,8 +260,10 @@ async function handleFiles(fileList) {
   const files = Array.from(fileList);
   if (!files.length) return;
   const blankThresh = parseFloat(document.getElementById('blankThresh').value) || 0.15;
-  const scale = parseFloat(document.getElementById('scaleSel').value) || 3.0;
-  log(`Выбрано файлов: ${files.length} (масштаб ${scale}x)`);
+  const scale = parseFloat(document.getElementById('scaleSel').value) || 2.5;
+  isStopped = false;
+  stopBtn.disabled = false;
+  log(`Выбрано файлов: ${files.length} (быстрый режим, масштаб QR ${scale}x)`);
 
   const queue = [];
   for (let i = 0; i < files.length; i++) {
@@ -283,17 +287,21 @@ async function handleFiles(fileList) {
 
   if (!queue.length) {
     setProg('PDF-файлы не найдены', 100);
+    stopBtn.disabled = true;
     return;
   }
 
-  const canvas = document.createElement('canvas');
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  // Холст №1: миниатюра для мгновенной проверки пустого листа (0.3x)
+  const thumbCanvas = document.createElement('canvas');
+  const thumbCtx = thumbCanvas.getContext('2d', { willReadFrequently: true });
+
+  // Холст №2: только полоса "ИЗВЕЩЕНИЕ" (высота 38% от листа) в высоком разрешении
+  const stripCanvas = document.createElement('canvas');
+  const stripCtx = stripCanvas.getContext('2d', { willReadFrequently: true });
 
   for (let i = 0; i < queue.length; i++) {
+    if (isStopped) { log('Остановлено пользователем.'); break; }
     const item = queue[i];
-    const pct = 10 + Math.round((i / queue.length) * 90);
-    setProg(`Анализ (${i + 1}/${queue.length}): ${item.pdf}`, pct);
-    await sleep(10);
 
     try {
       const pdfDoc = await pdfjsLib.getDocument({ data: item.data }).promise;
@@ -302,42 +310,81 @@ async function handleFiles(fileList) {
       const empPages = [], qr2Pages = [];
 
       for (let p = 1; p <= totalPages; p++) {
-        const page = await pdfDoc.getPage(p);
-        const viewport = page.getViewport({ scale });
-        canvas.width = Math.floor(viewport.width);
-        canvas.height = Math.floor(viewport.height);
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-        await page.render({ canvasContext: ctx, viewport }).promise;
+        if (isStopped) break;
 
-        const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-        if (isBlankPage(imgData, blankThresh)) {
+        // Обновляем прогресс на каждой странице
+        const fileBase = i / queue.length;
+        const pageFrac = (p / totalPages) / queue.length;
+        const pct = 10 + Math.round((fileBase + pageFrac) * 90);
+        setProg(`Файл ${i + 1}/${queue.length} (${item.pdf}) — стр. ${p} из ${totalPages}`, pct);
+
+        // Даём браузеру перерисовать интерфейс каждые 2 страницы
+        if (p % 2 === 1) await sleep(5);
+
+        const page = await pdfDoc.getPage(p);
+
+        // Шаг 1: сверхбыстрый рендер миниатюры (0.3x) для определения пустой страницы
+        const thumbVp = page.getViewport({ scale: 0.3 });
+        thumbCanvas.width = Math.max(1, Math.floor(thumbVp.width));
+        thumbCanvas.height = Math.max(1, Math.floor(thumbVp.height));
+        thumbCtx.fillStyle = '#ffffff';
+        thumbCtx.fillRect(0, 0, thumbCanvas.width, thumbCanvas.height);
+        await page.render({ canvasContext: thumbCtx, viewport: thumbVp }).promise;
+
+        const thumbData = thumbCtx.getImageData(0, 0, thumbCanvas.width, thumbCanvas.height);
+        if (isBlankPage(thumbData, blankThresh)) {
           empty++;
           empPages.push(p);
+          page.cleanup();
           continue;
         }
 
-        const qrs = detectQRsOnCanvas(ctx, canvas.width, canvas.height);
+        // Шаг 2: рендер ТОЛЬКО полосы "ИЗВЕЩЕНИЕ" (с y = 38% до 76% высоты листа)
+        const fullVp = page.getViewport({ scale });
+        const cropTop = Math.floor(fullVp.height * 0.38);
+        const cropHeight = Math.floor(fullVp.height * 0.38);
+
+        stripCanvas.width = Math.floor(fullVp.width);
+        stripCanvas.height = cropHeight;
+        stripCtx.fillStyle = '#ffffff';
+        stripCtx.fillRect(0, 0, stripCanvas.width, stripCanvas.height);
+
+        // Сдвигаем рендер вверх на cropTop, чтобы отрисовалась только нужная треть страницы
+        await page.render({
+          canvasContext: stripCtx,
+          viewport: fullVp,
+          transform: [1, 0, 0, 1, 0, -cropTop]
+        }).promise;
+
+        const qrs = detectQRsOnStrip(stripCtx, stripCanvas.width, stripCanvas.height);
         if (qrs === 1) qr1++;
         else if (qrs >= 2) { qr2++; qr2Pages.push(p); }
         else qr0++;
+
+        page.cleanup();
       }
 
-      const notes = [];
-      if (empPages.length) notes.push(`Пустые: стр. ${empPages.join(', ')}`);
-      if (qr2Pages.length) notes.push(`2 QR: стр. ${qr2Pages.join(', ')}`);
+      if (!isStopped) {
+        const notes = [];
+        if (empPages.length) notes.push(`Пустые: стр. ${empPages.join(', ')}`);
+        if (qr2Pages.length) notes.push(`2 QR: стр. ${qr2Pages.join(', ')}`);
 
-      const row = { zip: item.zip, pdf: item.pdf, total: totalPages, qr1, qr2, qr0, empty, note: notes.join(' | ') || 'ОК' };
-      rowsData.push(row);
-      addRow(row);
-      updateSummary();
+        const row = { zip: item.zip, pdf: item.pdf, total: totalPages, qr1, qr2, qr0, empty, note: notes.join(' | ') || 'ОК' };
+        rowsData.push(row);
+        addRow(row);
+        updateSummary();
+      }
+      await pdfDoc.destroy();
     } catch (e) {
       log(`Ошибка PDF ${item.pdf}: ${e.message}`);
     }
   }
 
-  setProg(`Готово! Проверено PDF: ${queue.length}`, 100);
-  log('Обработка завершена.');
+  stopBtn.disabled = true;
+  if (!isStopped) {
+    setProg(`Готово! Проверено PDF: ${queue.length}`, 100);
+    log('Обработка всех архивов завершена.');
+  }
 }
 
 const fileInput = document.getElementById('fileInput');
@@ -353,6 +400,12 @@ dropZone.addEventListener('drop', e => {
   e.preventDefault();
   dropZone.style.background = '#fff';
   handleFiles(e.dataTransfer.files);
+});
+
+stopBtn.addEventListener('click', () => {
+  isStopped = true;
+  stopBtn.disabled = true;
+  setProg('Остановка...', 0);
 });
 
 document.getElementById('clearBtn').addEventListener('click', () => {
