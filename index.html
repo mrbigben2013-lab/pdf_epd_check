@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Анализатор PDF в ZIP-архивах (QR-коды и пустые страницы)</title>
+    <!-- Подключение актуальных библиотек через надежные CDN с резервированием -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
@@ -62,17 +63,30 @@
             font-size: 0.9rem;
         }
 
+        /* Статус библиотек */
+        .lib-status {
+            font-size: 0.85rem;
+            padding: 6px 12px;
+            border-radius: 8px;
+            background: #e2e8f0;
+            color: var(--text);
+            font-weight: 500;
+        }
+        .lib-status.ok { background: #dcfce7; color: #166534; }
+        .lib-status.err { background: #fee2e2; color: #991b1b; }
+
+        /* Зона загрузки (нативный label для 100% срабатывания) */
         .upload-zone {
             display: block;
             background: var(--card-bg);
             border: 2px dashed #94a3b8;
             border-radius: 12px;
-            padding: 40px 20px;
+            padding: 36px 20px;
             text-align: center;
             cursor: pointer;
             transition: all 0.2s ease;
             margin-bottom: 24px;
-            position: relative;
+            user-select: none;
         }
 
         .upload-zone:hover, .upload-zone.dragover {
@@ -82,23 +96,23 @@
 
         .upload-icon {
             font-size: 2.5rem;
-            margin-bottom: 12px;
+            margin-bottom: 10px;
             display: block;
         }
 
         .upload-title {
             font-size: 1.1rem;
             font-weight: 600;
-            margin-bottom: 4px;
+            margin-bottom: 6px;
         }
 
         .upload-hint {
             font-size: 0.85rem;
             color: var(--text-muted);
-            margin-bottom: 16px;
+            margin-bottom: 14px;
         }
 
-        .upload-btn-fake {
+        .upload-fake-btn {
             display: inline-block;
             background: var(--primary);
             color: #fff;
@@ -109,7 +123,7 @@
             transition: background 0.2s;
         }
 
-        .upload-zone:hover .upload-btn-fake {
+        .upload-zone:hover .upload-fake-btn {
             background: var(--primary-hover);
         }
 
@@ -122,6 +136,7 @@
             z-index: -1;
         }
 
+        /* Настройки и кнопки */
         .controls {
             display: flex;
             gap: 16px;
@@ -166,8 +181,17 @@
             color: white;
         }
 
-        .btn-primary:hover {
+        .btn-primary:hover:not(:disabled) {
             background: var(--primary-hover);
+        }
+
+        .btn-danger {
+            background: var(--danger);
+            color: white;
+        }
+
+        .btn-danger:hover:not(:disabled) {
+            background: #dc2626;
         }
 
         .btn-success {
@@ -176,7 +200,7 @@
             margin-left: auto;
         }
 
-        .btn-success:hover {
+        .btn-success:hover:not(:disabled) {
             background: #059669;
         }
 
@@ -185,37 +209,80 @@
             cursor: not-allowed;
         }
 
-        .alert-banner {
-            display: none;
-            background: #fef2f2;
-            border: 1px solid #fecaca;
-            color: #991b1b;
-            padding: 12px 16px;
-            border-radius: 8px;
-            margin-bottom: 20px;
-            font-size: 0.9rem;
-        }
-
+        /* Индикатор загрузки и прогресс-бар */
         .progress-container {
             display: none;
             background: var(--card-bg);
-            padding: 16px;
+            padding: 20px;
             border-radius: 10px;
-            border: 1px solid var(--border);
+            border: 1px solid #bfdbfe;
+            box-shadow: 0 4px 12px rgba(37, 99, 235, 0.08);
             margin-bottom: 24px;
         }
 
-        .progress-header {
+        .progress-container.active {
+            display: block;
+        }
+
+        .progress-top {
             display: flex;
-            justify-content: space-between;
-            font-size: 0.9rem;
-            margin-bottom: 8px;
-            font-weight: 500;
+            align-items: center;
+            gap: 14px;
+            margin-bottom: 12px;
+        }
+
+        .spinner {
+            width: 24px;
+            height: 24px;
+            border: 3px solid #dbeafe;
+            border-top-color: var(--primary);
+            border-radius: 50%;
+            animation: spin 0.8s linear infinite;
+            flex-shrink: 0;
+        }
+
+        .spinner.done {
+            animation: none;
+            border-color: var(--success);
+            background: var(--success);
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        .progress-info {
+            flex-grow: 1;
+            min-width: 0;
+        }
+
+        .progress-stage {
+            font-weight: 700;
+            font-size: 0.95rem;
+            color: var(--text);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .progress-substage {
+            font-size: 0.82rem;
+            color: var(--text-muted);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .progress-percent {
+            font-size: 1.1rem;
+            font-weight: 700;
+            color: var(--primary);
+            font-variant-numeric: tabular-nums;
         }
 
         .progress-bar-bg {
             width: 100%;
-            height: 10px;
+            height: 12px;
             background: #e2e8f0;
             border-radius: 999px;
             overflow: hidden;
@@ -223,11 +290,12 @@
 
         .progress-bar-fill {
             height: 100%;
-            background: var(--primary);
+            background: linear-gradient(90deg, #2563eb, #3b82f6);
             width: 0%;
             transition: width 0.15s ease;
         }
 
+        /* Карточки сводки */
         .summary-grid {
             display: grid;
             grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
@@ -261,6 +329,7 @@
         .stat-card.highlight-2 .stat-value { color: var(--success); }
         .stat-card.highlight-empty .stat-value { color: var(--warning); }
 
+        /* Таблица результатов */
         .table-wrapper {
             background: var(--card-bg);
             border-radius: 10px;
@@ -320,6 +389,17 @@
             padding: 40px;
             color: var(--text-muted);
         }
+
+        .error-banner {
+            display: none;
+            background: #fee2e2;
+            border: 1px solid #f87171;
+            color: #991b1b;
+            padding: 14px 16px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            font-size: 0.9rem;
+        }
     </style>
 </head>
 <body>
@@ -330,18 +410,19 @@
             <h1>Анализатор PDF в ZIP-архивах</h1>
             <div class="subtitle">Подсчет страниц, листов с 1 QR-кодом, с 2 QR-кодами и пустых страниц</div>
         </div>
+        <div id="libStatus" class="lib-status">Проверка модулей...</div>
     </header>
 
-    <div class="alert-banner" id="libAlert"></div>
+    <div id="errorBanner" class="error-banner"></div>
 
-    <!-- Зона выбора файлов реализована через нативный label для 100% работы в любом браузере -->
+    <!-- Зона выбора файлов -->
     <label class="upload-zone" id="dropZone" for="fileInput">
         <span class="upload-icon">📦</span>
         <div class="upload-title">Перетащите сюда один или несколько ZIP-архивов</div>
-        <div class="upload-hint">Поддерживаются пакетная загрузка .zip (со вложенными PDF) и отдельные .pdf файлы</div>
-        <span class="upload-btn-fake">Выбрать архивы с компьютера</span>
-        <input type="file" id="fileInput" accept=".zip,.pdf,application/zip,application/x-zip-compressed,application/pdf" multiple>
+        <div class="upload-hint">Поддерживается пакетная загрузка .zip (с PDF внутри) и отдельных .pdf файлов</div>
+        <span class="upload-fake-btn">Выбрать файлы с компьютера</span>
     </label>
+    <input type="file" id="fileInput" accept=".zip,.pdf,application/zip,application/x-zip-compressed,application/pdf" multiple>
 
     <!-- Панель настроек -->
     <div class="controls">
@@ -359,15 +440,20 @@
             <input type="number" id="blankThreshold" value="0.15" min="0.01" max="5" step="0.05" style="width: 75px;">
         </div>
 
+        <button type="button" class="btn btn-danger" id="stopBtn" style="display: none;">⏹ Остановить</button>
         <button type="button" class="btn btn-primary" id="clearBtn" disabled>Очистить</button>
         <button type="button" class="btn btn-success" id="exportBtn" disabled>📥 Скачать отчет в Excel</button>
     </div>
 
-    <!-- Прогресс -->
+    <!-- Индикатор загрузки и прогресса -->
     <div class="progress-container" id="progressContainer">
-        <div class="progress-header">
-            <span id="progressText">Подготовка...</span>
-            <span id="progressPercent">0%</span>
+        <div class="progress-top">
+            <div class="spinner" id="progressSpinner"></div>
+            <div class="progress-info">
+                <div class="progress-stage" id="progressText">Инициализация загрузки...</div>
+                <div class="progress-substage" id="progressSubText">Подготовка файлов к анализу</div>
+            </div>
+            <div class="progress-percent" id="progressPercent">0%</div>
         </div>
         <div class="progress-bar-bg">
             <div class="progress-bar-fill" id="progressFill"></div>
@@ -404,7 +490,7 @@
 
     <!-- Таблица результатов -->
     <div class="table-wrapper">
-        <table id="resultsTable">
+        <table>
             <thead>
                 <tr>
                     <th>ZIP-архив</th>
@@ -419,12 +505,12 @@
             </thead>
             <tbody id="resultsBody">
                 <tr>
-                    <td colspan="8" class="empty-state">Загрузите ZIP-архивы для начала анализа</td>
+                    <td colspan="8" class="empty-state">Загрузите ZIP-архивы или PDF-файлы для начала анализа</td>
                 </tr>
             </tbody>
             <tfoot id="resultsFoot" style="display: none;">
                 <tr class="total-row">
-                    <td colspan="2">ИТОГО</td>
+                    <td colspan="2">ИТОГО ПО ВСЕМ ФАЙЛАМ</td>
                     <td class="num" id="footPages">0</td>
                     <td class="num" id="footQr1">0</td>
                     <td class="num" id="footQr2">0</td>
@@ -437,42 +523,77 @@
     </div>
 </div>
 
+<!-- Скрытый canvas для рендеринга страниц PDF -->
 <canvas id="renderCanvas" style="display: none;"></canvas>
 
 <script>
-    // Проверка загрузки внешних библиотек при старте
-    window.addEventListener('DOMContentLoaded', () => {
+    const dropZone = document.getElementById('dropZone');
+    const fileInput = document.getElementById('fileInput');
+    const clearBtn = document.getElementById('clearBtn');
+    const stopBtn = document.getElementById('stopBtn');
+    const exportBtn = document.getElementById('exportBtn');
+    const progressContainer = document.getElementById('progressContainer');
+    const progressSpinner = document.getElementById('progressSpinner');
+    const progressText = document.getElementById('progressText');
+    const progressSubText = document.getElementById('progressSubText');
+    const progressPercent = document.getElementById('progressPercent');
+    const progressFill = document.getElementById('progressFill');
+    const resultsBody = document.getElementById('resultsBody');
+    const resultsFoot = document.getElementById('resultsFoot');
+    const errorBanner = document.getElementById('errorBanner');
+    const libStatus = document.getElementById('libStatus');
+    const canvas = document.getElementById('renderCanvas');
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+
+    let reportData = [];
+    let processedZipsCount = 0;
+    let isProcessing = false;
+    let abortRequested = false;
+
+    // Утилита чтобы дать браузеру отрисовать изменения DOM (индикатор загрузки)
+    function yieldToUI() {
+        return new Promise(resolve => setTimeout(resolve, 15));
+    }
+
+    function showError(msg) {
+        errorBanner.style.display = 'block';
+        errorBanner.textContent = msg;
+    }
+
+    function hideError() {
+        errorBanner.style.display = 'none';
+        errorBanner.textContent = '';
+    }
+
+    // Проверка загрузки библиотек
+    function checkLibraries() {
         const missing = [];
         if (typeof JSZip === 'undefined') missing.push('JSZip');
         if (typeof pdfjsLib === 'undefined') missing.push('PDF.js');
         if (typeof jsQR === 'undefined') missing.push('jsQR');
 
         if (missing.length > 0) {
-            const alertBox = document.getElementById('libAlert');
-            alertBox.style.display = 'block';
-            alertBox.innerHTML = '<strong>Внимание:</strong> Не удалось загрузить библиотеки: ' + missing.join(', ') + '. Проверьте подключение к интернету или отключите блокировщик/VPN для CDN.';
-        } else {
-            pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+            libStatus.textContent = 'Ошибка модулей: ' + missing.join(', ');
+            libStatus.className = 'lib-status err';
+            showError('Не удалось загрузить библиотеки: ' + missing.join(', ') + '. Проверьте подключение к интернету или отключите блокировщик рекламы, затем обновите страницу.');
+            return false;
         }
-    });
 
-    const dropZone = document.getElementById('dropZone');
-    const fileInput = document.getElementById('fileInput');
-    const clearBtn = document.getElementById('clearBtn');
-    const exportBtn = document.getElementById('exportBtn');
-    const progressContainer = document.getElementById('progressContainer');
-    const progressText = document.getElementById('progressText');
-    const progressPercent = document.getElementById('progressPercent');
-    const progressFill = document.getElementById('progressFill');
-    const resultsBody = document.getElementById('resultsBody');
-    const resultsFoot = document.getElementById('resultsFoot');
-    const canvas = document.getElementById('renderCanvas');
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        // Настройка PDF.js worker (с fallback на основной поток, если worker заблокирован локально)
+        try {
+            pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+        } catch (e) {
+            console.warn('Не удалось задать workerSrc:', e);
+        }
 
-    let reportData = [];
-    let processedZipsCount = 0;
+        libStatus.textContent = 'Модули готовы к работе';
+        libStatus.className = 'lib-status ok';
+        return true;
+    }
 
-    // Drag & Drop обработчики
+    window.addEventListener('DOMContentLoaded', checkLibraries);
+
+    // Обработка Drag & Drop
     dropZone.addEventListener('dragover', (e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -489,66 +610,101 @@
         e.preventDefault();
         e.stopPropagation();
         dropZone.classList.remove('dragover');
-        const files = Array.from(e.dataTransfer.files).filter(f => {
-            const name = f.name.toLowerCase();
-            return name.endsWith('.zip') || name.endsWith('.pdf');
-        });
+        if (isProcessing) return;
+
+        const files = Array.from(e.dataTransfer.files);
         if (files.length > 0) {
-            processFiles(files);
-        } else {
-            alert('Пожалуйста, выберите файлы с расширением .zip или .pdf');
+            handleSelectedFiles(files);
         }
     });
 
+    // Обработка выбора через диалог
     fileInput.addEventListener('change', (e) => {
-        const files = Array.from(e.target.files);
+        const files = Array.from(e.target.files || []);
         if (files.length > 0) {
-            processFiles(files);
+            handleSelectedFiles(files);
         }
+        // Сбрасываем value, чтобы можно было повторно загрузить тот же файл
         fileInput.value = '';
     });
 
+    stopBtn.addEventListener('click', () => {
+        if (isProcessing) {
+            abortRequested = true;
+            updateProgress('Остановка обработки...', 'Завершение текущей операции', null, true);
+        }
+    });
+
     clearBtn.addEventListener('click', () => {
+        if (isProcessing) return;
         reportData = [];
         processedZipsCount = 0;
+        hideError();
         updateUI();
-        resultsBody.innerHTML = '<tr><td colspan="8" class="empty-state">Загрузите ZIP-архивы для начала анализа</td></tr>';
+        resultsBody.innerHTML = '<tr><td colspan="8" class="empty-state">Загрузите ZIP-архивы или PDF-файлы для начала анализа</td></tr>';
         resultsFoot.style.display = 'none';
         clearBtn.disabled = true;
         exportBtn.disabled = true;
-        progressContainer.style.display = 'none';
+        progressContainer.classList.remove('active');
     });
 
-    async function processFiles(files) {
-        if (typeof JSZip === 'undefined' || typeof pdfjsLib === 'undefined' || typeof jsQR === 'undefined') {
-            alert('Библиотеки анализа ещё не загружены или заблокированы сетью. Обновите страницу.');
+    // Основной процесс обработки файлов
+    async function handleSelectedFiles(files) {
+        hideError();
+        if (!checkLibraries()) return;
+
+        const validFiles = files.filter(f => {
+            const name = f.name.toLowerCase();
+            return name.endsWith('.zip') || name.endsWith('.pdf');
+        });
+
+        if (validFiles.length === 0) {
+            showError('Выбранные файлы не поддерживаются. Пожалуйста, выберите файлы с расширением .zip или .pdf.');
             return;
         }
 
-        progressContainer.style.display = 'block';
+        isProcessing = true;
+        abortRequested = false;
         clearBtn.disabled = true;
         exportBtn.disabled = true;
+        stopBtn.style.display = 'inline-flex';
+        progressContainer.classList.add('active');
+        progressSpinner.classList.remove('done');
 
-        const scale = parseFloat(document.getElementById('scaleSelect').value);
-        const blankThreshold = parseFloat(document.getElementById('blankThreshold').value);
+        updateProgress(
+            `Загружено файлов: ${validFiles.length}. Чтение и распаковка...`,
+            'Пожалуйста, подождите, идет подготовка документов',
+            2,
+            false
+        );
+        await yieldToUI();
 
+        const scale = parseFloat(document.getElementById('scaleSelect').value) || 2.0;
+        const blankThreshold = parseFloat(document.getElementById('blankThreshold').value) || 0.15;
+
+        // 1. Собираем список всех PDF (из ZIP и напрямую)
         let pdfQueue = [];
 
-        for (let i = 0; i < files.length; i++) {
-            const file = files[i];
-            const lowerName = file.name.toLowerCase();
+        for (let i = 0; i < validFiles.length; i++) {
+            if (abortRequested) break;
+            const file = validFiles[i];
+            const fileNameLower = file.name.toLowerCase();
 
-            if (lowerName.endsWith('.pdf')) {
-                pdfQueue.push({
-                    zipName: '— (отдельный файл)',
-                    pdfPath: file.name,
-                    getBuffer: () => file.arrayBuffer()
-                });
-            } else if (lowerName.endsWith('.zip')) {
-                updateProgress(`Распаковка архива ${i + 1} из ${files.length}: ${file.name}...`, 5);
+            updateProgress(
+                `Чтение файла ${i + 1} из ${validFiles.length}: ${file.name}`,
+                'Извлечение содержимого...',
+                Math.round(((i + 1) / validFiles.length) * 15),
+                false
+            );
+            await yieldToUI();
+
+            if (fileNameLower.endsWith('.zip')) {
                 try {
-                    const zip = await JSZip.loadAsync(file);
+                    const arrayBuffer = await file.arrayBuffer();
+                    const zip = await JSZip.loadAsync(arrayBuffer);
                     processedZipsCount++;
+
+                    let foundInZip = 0;
                     zip.forEach((relativePath, zipEntry) => {
                         if (!zipEntry.dir && relativePath.toLowerCase().endsWith('.pdf') && !relativePath.startsWith('__MACOSX')) {
                             pdfQueue.push({
@@ -556,29 +712,46 @@
                                 pdfPath: relativePath,
                                 getBuffer: () => zipEntry.async('arraybuffer')
                             });
+                            foundInZip++;
                         }
                     });
+
+                    if (foundInZip === 0) {
+                        const emptyZipRow = {
+                            zipName: file.name,
+                            pdfName: '— (PDF-файлы не найдены)',
+                            totalPages: 0, qr1: 0, qr2: 0, qr0: 0, empty: 0,
+                            notes: 'Внутри архива нет файлов .pdf',
+                            isError: true
+                        };
+                        if (reportData.length === 0) resultsBody.innerHTML = '';
+                        reportData.push(emptyZipRow);
+                        appendRowToTable(emptyZipRow);
+                    }
                 } catch (err) {
                     console.error('Ошибка чтения ZIP:', file.name, err);
                     const errRow = {
                         zipName: file.name,
-                        pdfName: 'Ошибка чтения архива',
+                        pdfName: 'Ошибка распаковки ZIP',
                         totalPages: 0, qr1: 0, qr2: 0, qr0: 0, empty: 0,
-                        notes: err.message,
+                        notes: err.message || 'Поврежденный архив',
                         isError: true
                     };
                     if (reportData.length === 0) resultsBody.innerHTML = '';
                     reportData.push(errRow);
                     appendRowToTable(errRow);
                 }
+            } else if (fileNameLower.endsWith('.pdf')) {
+                pdfQueue.push({
+                    zipName: '— (отдельный файл)',
+                    pdfPath: file.name,
+                    getBuffer: () => file.arrayBuffer()
+                });
             }
         }
 
         if (pdfQueue.length === 0) {
-            updateProgress('PDF-файлы в выбранных архивах не найдены.', 100);
-            updateUI();
-            clearBtn.disabled = reportData.length === 0;
-            exportBtn.disabled = reportData.length === 0;
+            finishProcessing('Обработка завершена: PDF-файлов для анализа не найдено.');
             return;
         }
 
@@ -586,14 +759,29 @@
             resultsBody.innerHTML = '';
         }
 
+        // 2. Анализируем каждый PDF построчно и постранично
         for (let idx = 0; idx < pdfQueue.length; idx++) {
+            if (abortRequested) break;
+
             const item = pdfQueue[idx];
-            const baseProgress = 10 + Math.round((idx / pdfQueue.length) * 90);
-            updateProgress(`Файл ${idx + 1}/${pdfQueue.length}: ${item.pdfPath}`, baseProgress);
+            const basePct = 15 + Math.round((idx / pdfQueue.length) * 85);
+
+            updateProgress(
+                `Анализ PDF (${idx + 1} из ${pdfQueue.length}): ${item.pdfPath}`,
+                `Архив: ${item.zipName}`,
+                basePct,
+                false
+            );
+            await yieldToUI();
 
             try {
                 const arrayBuffer = await item.getBuffer();
-                const pdfDoc = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+                // Используем disableWorker: true как страховку при открытии index.html локально (file://)
+                const loadingTask = pdfjsLib.getDocument({
+                    data: new Uint8Array(arrayBuffer),
+                    disableWorker: window.location.protocol === 'file:'
+                });
+                const pdfDoc = await loadingTask.promise;
                 const numPages = pdfDoc.numPages;
 
                 let stats = {
@@ -611,6 +799,19 @@
                 };
 
                 for (let pageNum = 1; pageNum <= numPages; pageNum++) {
+                    if (abortRequested) break;
+
+                    const pageProgress = 15 + Math.round(((idx + (pageNum / numPages)) / pdfQueue.length) * 85);
+                    updateProgress(
+                        `Анализ PDF (${idx + 1} из ${pdfQueue.length}): ${item.pdfPath}`,
+                        `Архив: ${item.zipName} — страница ${pageNum} из ${numPages}`,
+                        pageProgress,
+                        false
+                    );
+
+                    // Даем браузеру обновить прогресс-бар на каждой странице
+                    await yieldToUI();
+
                     const page = await pdfDoc.getPage(pageNum);
                     const viewport = page.getViewport({ scale: scale });
 
@@ -624,12 +825,14 @@
 
                     const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
 
+                    // Проверка на пустую страницу
                     if (isPageBlank(imageData, blankThreshold)) {
                         stats.empty++;
                         stats.emptyPagesList.push(pageNum);
                         continue;
                     }
 
+                    // Поиск QR-кодов на странице
                     const qrCount = detectQRCodesCount(ctx, canvas.width, canvas.height);
 
                     if (qrCount === 1) {
@@ -645,12 +848,16 @@
                     }
                 }
 
+                if (abortRequested) break;
+
                 let notesArr = [];
                 if (stats.emptyPagesList.length > 0) {
                     notesArr.push(`Пустые: стр. ${stats.emptyPagesList.join(', ')}`);
                 }
-                if (stats.qr2PagesList.length > 0 && stats.qr2PagesList.length <= 15) {
+                if (stats.qr2PagesList.length > 0 && stats.qr2PagesList.length <= 20) {
                     notesArr.push(`2 QR: стр. ${stats.qr2PagesList.join(', ')}`);
+                } else if (stats.qr2PagesList.length > 20) {
+                    notesArr.push(`2 QR: ${stats.qr2PagesList.length} стр.`);
                 }
                 if (stats.moreQrPagesList.length > 0) {
                     notesArr.push(`>2 QR: стр. ${stats.moreQrPagesList.join(', ')}`);
@@ -667,17 +874,30 @@
                     zipName: item.zipName,
                     pdfName: item.pdfPath,
                     totalPages: 0, qr1: 0, qr2: 0, qr0: 0, empty: 0,
-                    notes: 'Ошибка PDF: ' + err.message,
+                    notes: 'Ошибка PDF: ' + (err.message || 'Не удалось прочитать файл'),
                     isError: true
                 };
                 reportData.push(errRow);
                 appendRowToTable(errRow);
+                updateUI();
             }
         }
 
-        updateProgress(`Готово! Обработано PDF-файлов: ${pdfQueue.length}`, 100);
-        clearBtn.disabled = false;
+        if (abortRequested) {
+            finishProcessing(`Обработка прервана пользователем. Успешно обработано файлов: ${reportData.length}`);
+        } else {
+            finishProcessing(`Готово! Успешно обработано PDF-файлов: ${pdfQueue.length}`);
+        }
+    }
+
+    function finishProcessing(message) {
+        isProcessing = false;
+        abortRequested = false;
+        stopBtn.style.display = 'none';
+        clearBtn.disabled = reportData.length === 0;
         exportBtn.disabled = reportData.length === 0;
+        updateProgress(message, 'Вы можете скачать отчет в Excel или загрузить новые архивы', 100, true);
+        updateUI();
     }
 
     function isPageBlank(imageData, thresholdPercent) {
@@ -685,7 +905,7 @@
         let darkPixels = 0;
         let sampledPixels = 0;
 
-        const step = 16;
+        const step = 16; // Каждый 4-й пиксель
         for (let i = 0; i < data.length; i += step) {
             const r = data[i];
             const g = data[i + 1];
@@ -704,15 +924,15 @@
         const foundCenters = [];
 
         const regions = [
-            { x: 0, y: 0, w: 1, h: 1 },
-            { x: 0, y: 0, w: 1, h: 0.55 },
-            { x: 0, y: 0.45, w: 1, h: 0.55 },
-            { x: 0, y: 0, w: 0.55, h: 1 },
-            { x: 0.45, y: 0, w: 0.55, h: 1 },
-            { x: 0, y: 0, w: 0.55, h: 0.55 },
-            { x: 0.45, y: 0, w: 0.55, h: 0.55 },
-            { x: 0, y: 0.45, w: 0.55, h: 0.55 },
-            { x: 0.45, y: 0.45, w: 0.55, h: 0.55 }
+            { x: 0, y: 0, w: 1, h: 1 },          // Весь лист
+            { x: 0, y: 0, w: 1, h: 0.55 },       // Верхняя половина
+            { x: 0, y: 0.45, w: 1, h: 0.55 },    // Нижняя половина
+            { x: 0, y: 0, w: 0.55, h: 1 },       // Левая половина
+            { x: 0.45, y: 0, w: 0.55, h: 1 },    // Правая половина
+            { x: 0, y: 0, w: 0.55, h: 0.55 },    // Верх-лево
+            { x: 0.45, y: 0, w: 0.55, h: 0.55 }, // Верх-право
+            { x: 0, y: 0.45, w: 0.55, h: 0.55 }, // Низ-лево
+            { x: 0.45, y: 0.45, w: 0.55, h: 0.55 } // Низ-право
         ];
 
         const minDistance = Math.min(width, height) * 0.06;
@@ -749,10 +969,20 @@
         return foundCenters.length;
     }
 
-    function updateProgress(text, percent) {
-        progressText.textContent = text;
-        progressPercent.textContent = `${percent}%`;
-        progressFill.style.width = `${percent}%`;
+    function updateProgress(title, subtitle, percent, isDone) {
+        progressText.textContent = title;
+        if (subtitle !== null) {
+            progressSubText.textContent = subtitle;
+        }
+        if (percent !== null) {
+            progressPercent.textContent = `${percent}%`;
+            progressFill.style.width = `${percent}%`;
+        }
+        if (isDone) {
+            progressSpinner.classList.add('done');
+        } else {
+            progressSpinner.classList.remove('done');
+        }
     }
 
     function appendRowToTable(row) {
@@ -761,7 +991,7 @@
             tr.innerHTML = `
                 <td>${escapeHtml(row.zipName)}</td>
                 <td>${escapeHtml(row.pdfName)}</td>
-                <td colspan="5"><span class="badge badge-err">Ошибка</span></td>
+                <td colspan="5" style="text-align:center;"><span class="badge badge-err">Ошибка / Пусто</span></td>
                 <td>${escapeHtml(row.notes)}</td>
             `;
         } else {
@@ -781,14 +1011,15 @@
     }
 
     function updateUI() {
-        let totalPdfs = reportData.length;
+        const validRows = reportData.filter(r => !r.isError);
+        let totalPdfs = validRows.length;
         let totalPages = 0;
         let totalQr1 = 0;
         let totalQr2 = 0;
         let totalQr0 = 0;
         let totalEmpty = 0;
 
-        for (const item of reportData) {
+        for (const item of validRows) {
             totalPages += item.totalPages;
             totalQr1 += item.qr1;
             totalQr2 += item.qr2;
@@ -811,6 +1042,7 @@
         document.getElementById('footEmpty').textContent = totalEmpty;
     }
 
+    // Экспорт отчета в Excel (.xlsx) с резервным экспортом в CSV
     exportBtn.addEventListener('click', () => {
         if (reportData.length === 0) return;
 
@@ -827,7 +1059,7 @@
 
         rows.push({
             'ZIP-архив': 'ИТОГО',
-            'PDF-файл': `Файлов: ${reportData.length}`,
+            'PDF-файл': `Файлов: ${reportData.filter(r => !r.isError).length}`,
             'Всего страниц': reportData.reduce((s, x) => s + x.totalPages, 0),
             'С 1 QR-кодом': reportData.reduce((s, x) => s + x.qr1, 0),
             'С 2 QR-кодами': reportData.reduce((s, x) => s + x.qr2, 0),
@@ -836,14 +1068,15 @@
             'Примечание': ''
         });
 
+        const dateStr = new Date().toISOString().slice(0, 10);
+
         if (typeof XLSX !== 'undefined') {
             const ws = XLSX.utils.json_to_sheet(rows);
             const wb = XLSX.utils.book_new();
             XLSX.utils.book_append_sheet(wb, ws, 'Отчет PDF QR');
-            const dateStr = new Date().toISOString().slice(0, 10);
             XLSX.writeFile(wb, `Отчет_PDF_QR_${dateStr}.xlsx`);
         } else {
-            // Запасной вариант выгрузки в CSV с BOM для Excel, если CDN XLSX недоступен
+            // Резервный экспорт в CSV (UTF-8 с BOM для корректного открытия в Excel)
             const headers = Object.keys(rows[0]);
             const csvLines = [
                 headers.join(';'),
@@ -851,12 +1084,10 @@
             ];
             const blob = new Blob(['﻿' + csvLines.join('
 ')], { type: 'text/csv;charset=utf-8;' });
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = `Отчет_PDF_QR_${new Date().toISOString().slice(0, 10)}.csv`;
-            a.click();
-            URL.revokeObjectURL(url);
+            const link = document.createElement('a');
+            link.href = URL.createObjectURL(blob);
+            link.download = `Отчет_PDF_QR_${dateStr}.csv`;
+            link.click();
         }
     });
 
