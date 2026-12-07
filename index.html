@@ -16,6 +16,7 @@
   .btn-gray { background: #64748b; }
   .panel { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; background: #fff; padding: 14px; border-radius: 10px; border: 1px solid #e2e8f0; margin-bottom: 16px; font-size: 14px; }
   .prog-box { background: #fff; padding: 14px; border-radius: 10px; border: 1px solid #e2e8f0; margin-bottom: 16px; }
+  .prog-sub { display: flex; justify-content: space-between; font-size: 13px; color: #475569; margin-top: 4px; }
   .bar-bg { width: 100%; height: 10px; background: #e2e8f0; border-radius: 99px; overflow: hidden; margin-top: 8px; }
   .bar-fill { width: 0%; height: 100%; background: #10b981; transition: width 0.1s; }
   .log { background: #0f172a; color: #38bdf8; font-family: monospace; font-size: 12px; padding: 10px; border-radius: 8px; max-height: 110px; overflow-y: auto; margin-top: 10px; }
@@ -51,6 +52,10 @@
       <span id="statusTxt">Ожидание выбора ZIP-файлов...</span>
       <span id="pctTxt">0%</span>
     </div>
+    <div class="prog-sub">
+      <span id="pageProgTxt">Текущий документ: —</span>
+      <span id="totalPagesProgTxt">Всего проверено страниц: 0</span>
+    </div>
     <div class="bar-bg"><div class="bar-fill" id="barFill"></div></div>
     <div class="log" id="logBox">Система готова к мгновенной проверке ЕПД.</div>
   </div>
@@ -80,6 +85,8 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = './pdf.worker.mjs';
 const logBox = document.getElementById('logBox');
 const statusTxt = document.getElementById('statusTxt');
 const pctTxt = document.getElementById('pctTxt');
+const pageProgTxt = document.getElementById('pageProgTxt');
+const totalPagesProgTxt = document.getElementById('totalPagesProgTxt');
 const barFill = document.getElementById('barFill');
 const tbody = document.getElementById('tbody');
 const csvBtn = document.getElementById('csvBtn');
@@ -94,10 +101,12 @@ function log(msg) {
   logBox.scrollTop = logBox.scrollHeight;
 }
 
-function setProg(txt, pct) {
+function setProg(txt, pct, pageInfo, totalChecked) {
   statusTxt.textContent = txt;
   pctTxt.textContent = pct + '%';
   barFill.style.width = pct + '%';
+  if (pageInfo !== undefined) pageProgTxt.textContent = pageInfo;
+  if (totalChecked !== undefined) totalPagesProgTxt.textContent = `Всего проверено страниц: ${totalChecked}`;
 }
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -170,7 +179,7 @@ async function analyzeEpdPageFast(page) {
   let allImagesCount = 0;
   const qrCandidates = [];
 
-  let curTransform =;
+  let curTransform = new Array(1, 0, 0, 1, 0, 0);
   const transformStack = [];
 
   for (let i = 0; i < opList.fnArray.length; i++) {
@@ -250,7 +259,7 @@ async function handleFiles(fileList) {
   const queue = [];
   for (let i = 0; i < files.length; i++) {
     const f = files[i];
-    setProg(`Распаковка ${f.name}...`, 5);
+    setProg(`Распаковка ${f.name} (${i + 1}/${files.length})...`, 5, 'Подготовка очереди документов...', 0);
     await sleep(5);
     if (f.name.toLowerCase().endsWith('.zip')) {
       try {
@@ -268,7 +277,7 @@ async function handleFiles(fileList) {
   }
 
   if (!queue.length) {
-    setProg('PDF-файлы не найдены', 100);
+    setProg('PDF-файлы не найдены', 100, 'Текущий документ: —', 0);
     return;
   }
 
@@ -276,22 +285,31 @@ async function handleFiles(fileList) {
 
   for (let i = 0; i < queue.length; i++) {
     const item = queue[i];
-    const pct = 10 + Math.round((i / queue.length) * 90);
-    setProg(`Проверка (${i + 1}/${queue.length}): ${item.pdf}`, pct);
-    if (i % 5 === 0) await sleep(2);
 
     try {
       const pdfDoc = await pdfjsLib.getDocument({ data: item.data }).promise;
       const totalPages = pdfDoc.numPages;
-      totalProcessedPages += totalPages;
 
       let qr1 = 0, qr2 = 0, qr0 = 0, empty = 0;
       const empPages = [], qr2Pages = [];
 
       const batchSize = 15;
       for (let start = 1; start <= totalPages; start += batchSize) {
+        const end = Math.min(start + batchSize - 1, totalPages);
+        const fileBase = i / queue.length;
+        const pageFrac = (end / totalPages) / queue.length;
+        const pct = 10 + Math.round((fileBase + pageFrac) * 90);
+
+        setProg(
+          `Файл ${i + 1} из ${queue.length}: ${item.pdf}`,
+          pct,
+          `Текущий документ: проверено ${end} из ${totalPages} стр.`,
+          totalProcessedPages + (start - 1)
+        );
+        await sleep(2);
+
         const tasks = [];
-        for (let p = start; p < Math.min(start + batchSize, totalPages + 1); p++) {
+        for (let p = start; p <= end; p++) {
           tasks.push(
             pdfDoc.getPage(p).then(async page => {
               const res = await analyzeEpdPageFast(page);
@@ -307,6 +325,7 @@ async function handleFiles(fileList) {
           else if (res === 'qr2') { qr2++; qr2Pages.push(p); }
           else { qr0++; }
         }
+        totalProcessedPages += results.length;
       }
 
       const notes = [];
@@ -324,8 +343,13 @@ async function handleFiles(fileList) {
   }
 
   const sec = ((performance.now() - t0) / 1000).toFixed(2);
-  setProg(`Готово! Проверено ${queue.length} PDF (${totalProcessedPages} стр.) за ${sec} сек.`, 100);
-  log(`Завершено за ${sec} сек. Всего страниц: ${totalProcessedPages}.`);
+  setProg(
+    `Готово! Проверено файлов: ${queue.length} за ${sec} сек.`,
+    100,
+    'Текущий документ: все файлы обработаны',
+    totalProcessedPages
+  );
+  log(`Завершено за ${sec} сек. Всего проверено страниц: ${totalProcessedPages}.`);
 }
 
 const fileInput = document.getElementById('fileInput');
@@ -345,7 +369,7 @@ dropZone.addEventListener('drop', e => {
 
 document.getElementById('clearBtn').addEventListener('click', () => {
   rowsData = []; zipTotal = 0; tbody.innerHTML = ''; updateSummary();
-  setProg('Ожидание выбора ZIP-файлов...', 0);
+  setProg('Ожидание выбора ZIP-файлов...', 0, 'Текущий документ: —', 0);
   logBox.innerHTML = 'Таблица очищена.';
 });
 
